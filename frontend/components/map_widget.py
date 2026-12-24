@@ -1,3 +1,5 @@
+import math
+
 import streamlit as st
 
 
@@ -13,29 +15,44 @@ MARKER_COLORS = {
 }
 
 
-def _build_svg_map(markers: list[dict], width: int = 600, height: int = 260) -> str:
-    """Build a simple SVG placeholder map with positioned markers."""
-    BASE_LAT, BASE_LON = 10.5273, 76.2144
-    SCALE_LAT, SCALE_LON = 2000, 2000  # degrees to pixels
+# Kalady town centre, and the smallest area shown around it (degrees, about 3 km)
+KALADY_LAT, KALADY_LON = 10.1667, 76.4333
+MIN_HALF_SPAN = 0.015
+EDGE_PADDING_PX = 24
+
+
+def _projector(points: list[tuple[float, float]], width: int, height: int):
+    """Map lat/lon to pixels, centred on Kalady and zoomed to fit every point."""
+    lon_scale = math.cos(math.radians(KALADY_LAT))
+    half_lat = max([MIN_HALF_SPAN, *(abs(lat - KALADY_LAT) for lat, _ in points)])
+    half_lon = max([MIN_HALF_SPAN, *(abs(lon - KALADY_LON) for _, lon in points)]) * lon_scale
+    pixels_per_degree = min(
+        (width / 2 - EDGE_PADDING_PX) / half_lon,
+        (height / 2 - EDGE_PADDING_PX) / half_lat,
+    )
 
     def project(lat: float, lon: float) -> tuple[float, float]:
-        x = (lon - BASE_LON) * SCALE_LON + width / 2
-        y = -(lat - BASE_LAT) * SCALE_LAT + height / 2
+        x = width / 2 + (lon - KALADY_LON) * lon_scale * pixels_per_degree
+        y = height / 2 - (lat - KALADY_LAT) * pixels_per_degree
         return x, y
 
+    return project
+
+
+def _build_svg_map(markers: list[dict], width: int = 600, height: int = 260) -> str:
+    """Schematic map of marker positions. Labels must already be HTML-escaped."""
+    located = [m for m in markers if m.get("lat") is not None and m.get("lon") is not None]
+    project = _projector([(m["lat"], m["lon"]) for m in located], width, height)
+
     marker_svgs = []
-    for m in markers:
-        try:
-            x, y = project(m["lat"], m["lon"])
-            color = MARKER_COLORS.get(m.get("type", "LOW"), "#9090a8")
-            label = m.get("label", "")
-            marker_svgs.append(
-                f'<circle cx="{x:.1f}" cy="{y:.1f}" r="10" fill="{color}" stroke="white" stroke-width="2" opacity="0.9"/>'
-                f'<circle cx="{x:.1f}" cy="{y:.1f}" r="16" fill="{color}" opacity="0.15"/>'
-                f'<title>{label}</title>'
-            )
-        except Exception:
-            pass
+    for m in located:
+        x, y = project(m["lat"], m["lon"])
+        color = MARKER_COLORS.get(m.get("type", "LOW"), "#9090a8")
+        marker_svgs.append(
+            f'<g><title>{m.get("label", "")}</title>'
+            f'<circle cx="{x:.1f}" cy="{y:.1f}" r="16" fill="{color}" opacity="0.15"/>'
+            f'<circle cx="{x:.1f}" cy="{y:.1f}" r="10" fill="{color}" stroke="white" stroke-width="2" opacity="0.9"/></g>'
+        )
 
     markers_svg = "".join(marker_svgs)
 
@@ -54,7 +71,7 @@ def _build_svg_map(markers: list[dict], width: int = 600, height: int = 260) -> 
         f'<line x1="0" y1="{height//2}" x2="{width}" y2="{height//2}" stroke="#cfdde8" stroke-width="3"/>'
         f'<line x1="80" y1="0" x2="{width-80}" y2="{height}" stroke="#cfdde8" stroke-width="1.5" opacity="0.6"/>'
         f'{markers_svg}'
-        f'<text x="{width-4}" y="{height-4}" text-anchor="end" font-size="9" fill="#9090a8" opacity="0.7">Phase 2 · Prototype Map · Real map in Phase 3/4</text>'
+        f'<text x="{width-4}" y="{height-4}" text-anchor="end" font-size="9" fill="#9090a8" opacity="0.7">Positions around Kalady · streets not shown</text>'
         f'</svg>'
     )
     return svg

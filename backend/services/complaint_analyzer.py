@@ -149,7 +149,7 @@ WASTE_CATEGORIES = {
     "plastic": ["plastic", "polythene", "bottle", "wrapper", "cover", "carry bag"],
     "organic": ["food", "vegetable", "fruit", "rotten", "kitchen waste", "organic", "leaves"],
     "biohazard": ["hospital", "medical", "syringe", "medicine", "bandage"],
-    "metal": ["tin", "can", "iron", "wire", "scrap", "metal"],
+    "metal": ["tin", "tin can", "cans", "iron", "wire", "scrap", "metal"],
     "construction": ["debris", "concrete", "cement", "bricks", "tiles"],
     "electronic": ["e-waste", "battery", "wire", "cable", "appliance"],
 }
@@ -159,6 +159,11 @@ from backend.core.guardrails import (
     validate_complaint_text,
     resilient_call_with_retry,
 )
+
+
+def _mentions(text: str, keyword: str) -> bool:
+    """Whole-word match (plural allowed), so "tin" does not match "sitting"."""
+    return re.search(rf"\b{re.escape(keyword)}(?:s|es)?\b", text) is not None
 
 
 class DeterministicComplaintAnalyzer(ComplaintAnalyzerService):
@@ -188,7 +193,7 @@ class DeterministicComplaintAnalyzer(ComplaintAnalyzerService):
         # 2. Waste Type Identification
         detected_waste = []
         for cat, keywords in WASTE_CATEGORIES.items():
-            if any(kw in text_lower for kw in keywords):
+            if any(_mentions(text_lower, kw) for kw in keywords):
                 detected_waste.append(cat)
         if not detected_waste:
             detected_waste = ["general waste"]
@@ -196,7 +201,7 @@ class DeterministicComplaintAnalyzer(ComplaintAnalyzerService):
         # 3. Urgency Assessment
         assessed_urgency = UrgencyLevel.LOW
         for urgency_lvl, keywords in URGENCY_KEYWORDS.items():
-            if any(kw in text_lower for kw in keywords):
+            if any(_mentions(text_lower, kw) for kw in keywords):
                 assessed_urgency = urgency_lvl
                 break
 

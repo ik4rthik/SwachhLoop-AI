@@ -54,12 +54,12 @@ async def lifespan(app: FastAPI):
     logger.info(f"  {settings.app_name} v{settings.app_version}")
     logger.info(f"  Environment : {settings.app_env}")
     logger.info(f"  Debug mode  : {settings.debug}")
-    logger.info(f"  Database    : {settings.database_url[:40]}...")
+    logger.info(f"  Database    : {settings.database_url.split(':', 1)[0]}")
     logger.info(f"  Storage     : {settings.storage_backend}")
     logger.info(f"  Docs        : http://{settings.backend_host}:{settings.backend_port}/docs")
     logger.info("=" * 60)
 
-    # Initialize database (create tables + seed demo users)
+    # Create tables, plus any configured administrator and demo users
     from backend.db.init_db import init_db
     await init_db()
     logger.info("Database ready.")
@@ -150,7 +150,20 @@ async def global_exception_handler(request: Request, exc: Exception) -> JSONResp
 # ---------------------------------------------------------------------------
 import os
 os.makedirs(settings.upload_dir, exist_ok=True)
-app.mount("/uploads", StaticFiles(directory=settings.upload_dir), name="uploads")
+
+
+class PhotoFiles(StaticFiles):
+    """Serves stored photos only, never another file type left in the folder."""
+
+    async def get_response(self, path: str, scope):
+        if not path.lower().endswith((".jpg", ".jpeg", ".png", ".webp")):
+            raise StarletteHTTPException(status_code=404)
+        response = await super().get_response(path, scope)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
+
+
+app.mount("/uploads", PhotoFiles(directory=settings.upload_dir), name="uploads")
 
 
 # ---------------------------------------------------------------------------

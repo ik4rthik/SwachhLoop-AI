@@ -26,8 +26,21 @@ from frontend.components.cards import ai_assessment_card
 from frontend.services.api_client import (
     get_complaints, get_complaint_by_id, get_tasks,
     get_notifications, get_map_markers, get_municipal_stats,
-    get_audit_log, assign_complaint, update_complaint_status, get_cleaners,
+    assign_complaint, update_complaint_status, get_cleaners, show_photo,
 )
+
+PRIORITY_ORDER = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
+
+STATUS_ACTIONS = {
+    "VALIDATED": "✅ Validate report",
+    "RESOLVED": "🎉 Approve cleanup",
+    "CLEANING": "🔁 Send back for re-cleaning",
+    "ESCALATED": "⚠️ Escalate",
+}
+
+
+def _hours(value: float | None) -> str:
+    return "—" if value is None else f"{value}h"
 
 
 def render() -> None:
@@ -64,6 +77,7 @@ def render() -> None:
 
 def _render_dashboard(user: dict) -> None:
     stats = get_municipal_stats()
+    complaints = get_complaints()
     name = user.get("name", "").split()[0]
 
     st.markdown(
@@ -97,43 +111,13 @@ def _render_dashboard(user: dict) -> None:
     left, right = st.columns([1, 1])
 
     with left:
-        # AI Priority Queue
-        st.markdown('<div class="section-title">🤖 AI Priority Queue</div>', unsafe_allow_html=True)
-        st.markdown(
-            '<div class="text-muted" style="margin-bottom:0.5rem;">Demo values · Phase 3 will use real AI scoring</div>',
-            unsafe_allow_html=True,
-        )
-
-        priority_queue = [
-            {
-                "id": "CMP-2024-0871",
-                "priority": "CRITICAL",
-                "title": "Biomedical Waste — Ward 5",
-                "reason": "High-risk waste type detected near residential area.",
-                "confidence": 96,
-            },
-            {
-                "id": "CMP-2024-0891",
-                "priority": "CRITICAL",
-                "title": "Illegal Dumping — Gandhi Park",
-                "reason": "Large accumulation blocking public footpath.",
-                "confidence": 94,
-            },
-            {
-                "id": "CMP-2024-0868",
-                "priority": "HIGH",
-                "title": "Open Burning — Canal Road, Ward 9",
-                "reason": "Active burning detected, air quality risk.",
-                "confidence": 85,
-            },
-            {
-                "id": "CMP-2024-0879",
-                "priority": "MEDIUM",
-                "title": "Plastic Waste — School Zone",
-                "reason": "Plastic accumulation near school entrance.",
-                "confidence": 91,
-            },
-        ]
+        st.markdown('<div class="section-title">🚩 Priority Queue</div>', unsafe_allow_html=True)
+        priority_queue = sorted(
+            (c for c in complaints if c["status"] in ("SUBMITTED", "VALIDATED", "ESCALATED", "VERIFICATION")),
+            key=lambda c: (PRIORITY_ORDER.get(c["priority"], 9), c["reported_at"]),
+        )[:4]
+        if not priority_queue:
+            st.info("Nothing is waiting for your action.")
 
         for item in priority_queue:
             priority_color = {"CRITICAL": "#c62828", "HIGH": "#e65100", "MEDIUM": "#f57f17", "LOW": "#2d6a4f"}.get(item["priority"], "#9090a8")
@@ -142,9 +126,9 @@ def _render_dashboard(user: dict) -> None:
                 <div class="complaint-card" style="border-left:4px solid {priority_color};margin-bottom:0.5rem;">
                     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:0.5rem;">
                         <div style="flex:1;">
-                            <div class="complaint-card-id">{item['id']} · AI: {item['confidence']}% confidence</div>
+                            <div class="complaint-card-id">#{item['id']} · {item['status'].title()}</div>
                             <div class="complaint-card-title">{item['title']}</div>
-                            <div class="complaint-card-meta">{item['reason']}</div>
+                            <div class="complaint-card-meta">📍 {item['location']}</div>
                         </div>
                         <div>{priority_badge_html(item['priority'])}</div>
                     </div>
@@ -152,13 +136,9 @@ def _render_dashboard(user: dict) -> None:
                 """,
                 unsafe_allow_html=True,
             )
-            col_v, col_a = st.columns([1, 1])
-            with col_v:
-                if st.button("View", key=f"queue_view_{item['id']}", use_container_width=True):
-                    st.session_state["selected_complaint"] = item["id"]
-                    st.rerun()
-            with col_a:
-                st.button("Assign Cleaner", key=f"queue_assign_{item['id']}", use_container_width=True, type="primary")
+            if st.button("Open", key=f"queue_view_{item['id']}", use_container_width=True, type="primary"):
+                st.session_state["selected_complaint"] = item["id"]
+                st.rerun()
 
     with right:
         # Waste map
@@ -182,8 +162,8 @@ def _render_dashboard(user: dict) -> None:
                         <div class="text-muted">On Task</div>
                     </div>
                     <div style="text-align:center;">
-                        <div style="font-family:'Outfit',sans-serif;font-size:1.5rem;font-weight:700;color:#1565c0;">{stats['avg_resolution_hours']}h</div>
-                        <div class="text-muted">Avg Resolution</div>
+                        <div style="font-family:'Outfit',sans-serif;font-size:1.5rem;font-weight:700;color:#1565c0;">{_hours(stats['avg_resolution_hours'])}</div>
+                        <div class="text-muted">Avg Time to Clean</div>
                     </div>
                 </div>
             </div>
@@ -193,25 +173,16 @@ def _render_dashboard(user: dict) -> None:
 
     st.markdown("<br>", unsafe_allow_html=True)
 
-    # Recent Activity
-    st.markdown('<div class="section-title">📜 Recent Activity</div>', unsafe_allow_html=True)
-    audit_log = get_audit_log()[:5]
-    type_colors = {
-        "VALIDATE": "#1565c0", "ASSIGN": "#6B2737",
-        "SUBMIT": "#2d6a4f", "AI": "#7b1fa2",
-        "RESOLVE": "#2d6a4f",
-    }
-    for entry in audit_log:
-        color = type_colors.get(entry["type"], "#9090a8")
+    st.markdown('<div class="section-title">🕐 Latest Reports</div>', unsafe_allow_html=True)
+    for c in complaints[:5]:
         st.markdown(
             f"""
             <div class="complaint-card" style="padding:0.65rem 1rem;">
                 <div style="display:flex;gap:0.75rem;align-items:center;">
-                    <div style="width:8px;height:8px;border-radius:50%;background:{color};flex-shrink:0;"></div>
-                    <div style="flex:1;font-size:0.83rem;color:var(--text-primary);">{entry['action']}</div>
-                    <div class="text-muted" style="white-space:nowrap;">{entry['time']}</div>
+                    <div style="flex:1;font-size:0.83rem;color:var(--text-primary);">#{c['id']} · {c['title']}</div>
+                    {status_badge_html(c['status'])}
+                    <div class="text-muted" style="white-space:nowrap;">{c['reported_at']}</div>
                 </div>
-                <div style="font-size:0.73rem;color:var(--text-muted);padding-left:1.1rem;">{entry['user']}</div>
             </div>
             """,
             unsafe_allow_html=True,
@@ -250,7 +221,7 @@ def _render_complaints() -> None:
                 st.rerun()
 
     with tabs[2]:
-        in_prog = [c for c in complaints if c["status"] in ("VALIDATED", "ASSIGNED", "CLEANING", "VERIFICATION")]
+        in_prog = [c for c in complaints if c["status"] in ("VALIDATED", "ASSIGNED", "CLEANING", "VERIFICATION", "ESCALATED")]
         for c in in_prog:
             clicked = complaint_card(c, show_action=True, action_label="View")
             if clicked:
@@ -309,7 +280,7 @@ def _render_complaint_detail(complaint_id: str) -> None:
         # AI Assessment
         ai_assessment_card(
             waste_type=complaint.get("waste_type", "Unknown"),
-            confidence=complaint.get("ai_confidence", 0),
+            confidence=complaint.get("ai_confidence"),
             priority=complaint.get("priority", "MEDIUM"),
             reason=complaint.get("ai_reason", "—"),
         )
@@ -324,46 +295,24 @@ def _render_complaint_detail(complaint_id: str) -> None:
                 <div style="display:grid;grid-template-columns:auto 1fr;gap:0.4rem 1rem;font-size:0.83rem;">
                     <span style="color:var(--text-muted);">Assigned To</span>
                     <span style="font-weight:500;">{complaint.get('assigned_cleaner') or 'Not assigned'}</span>
-                    <span style="color:var(--text-muted);">Assigned At</span>
-                    <span>{complaint.get('assigned_at','—')}</span>
+                    <span style="color:var(--text-muted);">Cleaned At</span>
+                    <span>{complaint.get('completed_at','—')}</span>
                 </div>
             </div>
             """,
             unsafe_allow_html=True,
         )
 
-        # Action buttons
-        st.markdown('<div class="section-title">Actions</div>', unsafe_allow_html=True)
-        col_a, col_b = st.columns(2)
-        with col_a:
-            cleaners_list = get_cleaners()
-            cleaner_names = [f"{c['name']} (ID #{c['id']})" for c in cleaners_list] if cleaners_list else ["Rajan Pillai (ID #2)"]
-            selected_cleaner_label = st.selectbox("Assign Cleaner", cleaner_names, key=f"assign_{complaint_id}")
-            if st.button("👷 Assign", type="primary", key=f"assign_btn_{complaint_id}", use_container_width=True):
-                idx = cleaner_names.index(selected_cleaner_label)
-                cleaner_id = cleaners_list[idx]["id"] if cleaners_list else 2
-                res = assign_complaint(complaint_id, cleaner_id)
-                st.success(f"Assigned {selected_cleaner_label} to complaint #{complaint_id}.")
-                st.rerun()
-        with col_b:
-            new_status_val = st.selectbox("Update Status", ["VALIDATED", "ASSIGNED", "CLEANING", "VERIFICATION", "RESOLVED", "ESCALATED"], key=f"status_sel_{complaint_id}")
-            if st.button("🔄 Update Status", key=f"status_btn_{complaint_id}", use_container_width=True):
-                res = update_complaint_status(complaint_id, new_status_val)
-                st.success(f"Status updated to {new_status_val}.")
-                st.rerun()
-
-        st.markdown("<br>", unsafe_allow_html=True)
-        col_c, col_d = st.columns(2)
-        with col_c:
-            st.button("⚠️ Escalate", key=f"escalate_{complaint_id}", use_container_width=True)
-        with col_d:
-            st.button("🗺️ View on Map", key=f"map_{complaint_id}", use_container_width=True)
+        _render_actions(complaint)
 
     with right:
         st.markdown('<div class="section-title">🕐 Status Timeline</div>', unsafe_allow_html=True)
         st.markdown('<div class="glass-card">', unsafe_allow_html=True)
         render_timeline(complaint.get("timeline", []))
         st.markdown("</div>", unsafe_allow_html=True)
+
+        show_photo(complaint.get("image_url"), "Reported photo")
+        show_photo(complaint.get("after_image_url"), "After cleanup", missing="Not uploaded yet.")
 
         if complaint.get("lat"):
             render_map(
@@ -372,6 +321,44 @@ def _render_complaint_detail(complaint_id: str) -> None:
                 title="Location",
                 show_legend=False,
             )
+
+
+def _render_actions(complaint: dict) -> None:
+    """Offer only the steps the backend allows for this complaint now."""
+    complaint_id = complaint["id"]
+    st.markdown('<div class="section-title">Actions</div>', unsafe_allow_html=True)
+
+    if complaint.get("can_assign"):
+        cleaners = {c["id"]: c["name"] for c in get_cleaners()}
+        if cleaners:
+            cleaner_id = st.selectbox(
+                "Assign Cleaner",
+                list(cleaners),
+                format_func=lambda i: f"{cleaners[i]} (ID #{i})",
+                key=f"assign_{complaint_id}",
+            )
+            if st.button("👷 Assign", type="primary", key=f"assign_btn_{complaint_id}", use_container_width=True):
+                _finish_action(
+                    assign_complaint(complaint_id, cleaner_id),
+                    f"Complaint #{complaint_id} assigned to {cleaners[cleaner_id]}.",
+                )
+        else:
+            st.info("There are no active cleaners. An administrator can add one.")
+
+    for status in complaint.get("next_statuses", []):
+        label = STATUS_ACTIONS.get(status, status.title())
+        if st.button(label, key=f"status_{status}_{complaint_id}", use_container_width=True):
+            _finish_action(
+                update_complaint_status(complaint_id, status),
+                f"Complaint #{complaint_id} is now {status.title()}.",
+            )
+
+
+def _finish_action(result: dict, success_message: str) -> None:
+    if result["success"]:
+        st.session_state["flash"] = success_message
+        st.rerun()
+    st.error(f"Nothing was changed. {result['message']}")
 
 
 # ---------------------------------------------------------------------------
@@ -389,18 +376,12 @@ def _render_waste_map() -> None:
     with filter_col:
         filter_type = st.selectbox(
             "Filter markers",
-            ["All", "CRITICAL", "HIGH", "MEDIUM", "LOW", "RESOLVED"],
+            ["All", "CRITICAL", "HIGH", "MEDIUM", "LOW"],
             label_visibility="collapsed",
         )
 
     markers = get_map_markers(None if filter_type == "All" else filter_type)
     render_map(markers, height=420, show_legend=True)
-
-    st.markdown("<br>", unsafe_allow_html=True)
-    st.markdown(
-        '<div class="text-muted">Phase 4: Interactive Leaflet map with real-time complaint pins, clustering, and route overlays.</div>',
-        unsafe_allow_html=True,
-    )
 
 
 # ---------------------------------------------------------------------------
@@ -431,7 +412,7 @@ def _render_escalations() -> None:
         unsafe_allow_html=True,
     )
 
-    escalated = [c for c in get_complaints() if c.get("priority") == "CRITICAL" and c["status"] not in ("RESOLVED",)]
+    escalated = [c for c in get_complaints() if c["status"] == "ESCALATED" or (c["priority"] == "CRITICAL" and c["status"] != "RESOLVED")]
 
     if not escalated:
         st.markdown(
@@ -461,8 +442,8 @@ def _render_analytics() -> None:
 
     c1, c2, c3 = st.columns(3)
     with c1: stat_card("Total Complaints", stats["total_complaints"], "📋", "brand")
-    with c2: stat_card("Avg Resolution", f"{stats['avg_resolution_hours']}h", "⏱️", "default")
-    with c3: stat_card("Resolution Rate", f"{int(stats['resolved']/(stats['total_complaints']+stats['resolved'])*100)}%", "📈", "success")
+    with c2: stat_card("Avg Time to Clean", _hours(stats["avg_resolution_hours"]), "⏱️", "default")
+    with c3: stat_card("Resolution Rate", f"{round(100 * stats['resolved'] / stats['total_complaints'])}%" if stats["total_complaints"] else "—", "📈", "success")
 
     st.markdown("<br>", unsafe_allow_html=True)
 
@@ -491,11 +472,6 @@ def _render_analytics() -> None:
             </div>
         </div>
         """,
-        unsafe_allow_html=True,
-    )
-
-    st.markdown(
-        '<div class="text-muted" style="margin-top:1rem;">Phase 3: Real analytics charts with Altair/Plotly will be added here.</div>',
         unsafe_allow_html=True,
     )
 

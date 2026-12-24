@@ -28,7 +28,7 @@ class TestAuditLog:
         """Submitting a complaint creates an audit log entry."""
         await client.post(
             "/api/complaints",
-            data={"title": "Audit Test Complaint", "priority": "LOW"},
+            data={"title": "Audit Test Complaint", "priority": "LOW", "location_label": "Kalady Junction"},
             headers={"Authorization": f"Bearer {citizen_token}"},
         )
 

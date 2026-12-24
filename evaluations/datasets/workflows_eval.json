@@ -1,0 +1,54 @@
+[
+  {
+    "id": "wf_case_01",
+    "name": "Critical biohazard complaint workflow",
+    "task_type": "PROCESS_COMPLAINT",
+    "payload": {
+      "complaint_text": "Medical biohazard waste and hospital syringes at Kalady Junction"
+    },
+    "expected_status": "NEEDS_REVIEW",
+    "expected_human_review": true
+  },
+  {
+    "id": "wf_case_02",
+    "name": "Standard low-urgency complaint workflow",
+    "task_type": "PROCESS_COMPLAINT",
+    "payload": {
+      "complaint_text": "Dry leaves and sweeping required along Kanjoor road"
+    },
+    "expected_status": "COMPLETED",
+    "expected_human_review": false
+  },
+  {
+    "id": "wf_case_03",
+    "name": "Feasible route logistics workflow",
+    "task_type": "OPTIMIZE_ROUTE",
+    "payload": {
+      "locations_data": [
+        {"id": "loc_1", "latitude": 10.1667, "longitude": 76.4333, "label": "Town"},
+        {"id": "loc_2", "latitude": 10.1800, "longitude": 76.4250, "label": "Mattoor"}
+      ]
+    },
+    "expected_status": "COMPLETED",
+    "expected_human_review": false
+  },
+  {
+    "id": "wf_case_04",
+    "name": "In-domain public awareness RAG workflow",
+    "task_type": "PUBLIC_AWARENESS",
+    "payload": {
+      "query_text": "How to segregate wet and dry waste?",
+      "language": "en"
+    },
+    "expected_status": "COMPLETED",
+    "expected_human_review": false
+  },
+  {
+    "id": "wf_case_05",
+    "name": "Unknown task type fallback node workflow",
+    "task_type": "UNKNOWN_ACTION",
+    "payload": {},
+    "expected_status": "ERROR",
+    "expected_human_review": true
+  }
+]

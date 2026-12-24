@@ -143,3 +143,17 @@ async def get_complaint_counts_by_status(db: AsyncSession) -> dict[str, int]:
         .group_by(Complaint.status)
     )
     return {str(row[0].value): row[1] for row in result.all()}
+
+
+async def get_average_cleanup_hours(db: AsyncSession) -> float | None:
+    """Mean hours from report to finished cleanup, over resolved complaints."""
+    result = await db.execute(
+        select(Complaint.reported_at, CleaningTask.completed_at)
+        .join(CleaningTask, CleaningTask.complaint_id == Complaint.id)
+        .where(
+            Complaint.status == ComplaintStatus.RESOLVED,
+            CleaningTask.completed_at.is_not(None),
+        )
+    )
+    hours = [(done - reported).total_seconds() / 3600 for reported, done in result.all()]
+    return round(sum(hours) / len(hours), 1) if hours else None

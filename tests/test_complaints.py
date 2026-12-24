@@ -43,7 +43,7 @@ class TestComplaintCreate:
         """Unauthenticated request returns 401."""
         resp = await client.post(
             "/api/complaints",
-            data={"title": "Unauthorized", "priority": "LOW"},
+            data={"title": "Unauthorized", "priority": "LOW", "location_label": "Kalady Junction"},
         )
         assert resp.status_code == 401
 
@@ -51,7 +51,7 @@ class TestComplaintCreate:
         """Invalid priority value returns 422."""
         resp = await client.post(
             "/api/complaints",
-            data={"title": "Bad Priority", "priority": "EXTREME"},
+            data={"title": "Bad Priority", "priority": "EXTREME", "location_label": "Kalady Junction"},
             headers={"Authorization": f"Bearer {citizen_token}"},
         )
         assert resp.status_code == 422
@@ -65,7 +65,7 @@ class TestComplaintRetrieval:
         # Submit a complaint
         await client.post(
             "/api/complaints",
-            data={"title": "My Complaint", "priority": "MEDIUM"},
+            data={"title": "My Complaint", "priority": "MEDIUM", "location_label": "Kalady Junction"},
             headers={"Authorization": f"Bearer {citizen_token}"},
         )
 
@@ -88,7 +88,7 @@ class TestComplaintRetrieval:
         # Citizen submits
         await client.post(
             "/api/complaints",
-            data={"title": "Staff View Test", "priority": "LOW"},
+            data={"title": "Staff View Test", "priority": "LOW", "location_label": "Kalady Junction"},
             headers={"Authorization": f"Bearer {citizen_token}"},
         )
 
@@ -104,7 +104,7 @@ class TestComplaintRetrieval:
         """Citizen can retrieve their own complaint by ID."""
         create_resp = await client.post(
             "/api/complaints",
-            data={"title": "Retrieve By ID", "priority": "LOW"},
+            data={"title": "Retrieve By ID", "priority": "LOW", "location_label": "Kalady Junction"},
             headers={"Authorization": f"Bearer {citizen_token}"},
         )
         assert create_resp.status_code == 201
@@ -141,7 +141,7 @@ class TestComplaintOwnership:
         # Citizen B submits a complaint
         create = await client.post(
             "/api/complaints",
-            data={"title": "Citizen B Complaint", "priority": "LOW"},
+            data={"title": "Citizen B Complaint", "priority": "LOW", "location_label": "Kalady Junction"},
             headers={"Authorization": f"Bearer {citizen_b_token}"},
         )
         assert create.status_code == 201
@@ -160,7 +160,7 @@ class TestComplaintOwnership:
         """Cleaner cannot view a complaint that is not assigned to them."""
         create = await client.post(
             "/api/complaints",
-            data={"title": "Unassigned to Cleaner", "priority": "LOW"},
+            data={"title": "Unassigned to Cleaner", "priority": "LOW", "location_label": "Kalady Junction"},
             headers={"Authorization": f"Bearer {citizen_token}"},
         )
         complaint_id = create.json()["id"]
@@ -177,7 +177,7 @@ class TestComplaintOwnership:
         """Cleaner CAN view a complaint that has been assigned to them."""
         create = await client.post(
             "/api/complaints",
-            data={"title": "Assigned to Cleaner", "priority": "HIGH"},
+            data={"title": "Assigned to Cleaner", "priority": "HIGH", "location_label": "Kalady Junction"},
             headers={"Authorization": f"Bearer {citizen_token}"},
         )
         complaint_id = create.json()["id"]
@@ -216,7 +216,7 @@ class TestComplaintStatusUpdate:
         """Staff can update a complaint's status."""
         create = await client.post(
             "/api/complaints",
-            data={"title": "Status Update Test", "priority": "MEDIUM"},
+            data={"title": "Status Update Test", "priority": "MEDIUM", "location_label": "Kalady Junction"},
             headers={"Authorization": f"Bearer {citizen_token}"},
         )
         complaint_id = create.json()["id"]
@@ -234,7 +234,7 @@ class TestComplaintStatusUpdate:
         """Citizen cannot change complaint status (staff/admin only)."""
         create = await client.post(
             "/api/complaints",
-            data={"title": "No Status Change", "priority": "LOW"},
+            data={"title": "No Status Change", "priority": "LOW", "location_label": "Kalady Junction"},
             headers={"Authorization": f"Bearer {citizen_token}"},
         )
         complaint_id = create.json()["id"]

@@ -267,7 +267,7 @@ uvicorn backend.main:app --reload --port 8000
 streamlit run frontend/app.py
 ```
 
-**Demo Accounts:**
+**Demo Accounts** (local only, when `SEED_DEMO_USERS=true`):
 
 | Role | Email | Password |
 |------|-------|----------|

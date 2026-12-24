@@ -97,7 +97,7 @@ def _render_dashboard(user: dict) -> None:
                             <div>
                                 <div style="font-weight:600;font-size:0.88rem;">{svc['service']}</div>
                                 <div style="font-size:0.75rem;color:var(--text-muted);">
-                                    {f"Latency: {svc['latency']} · Uptime: {svc['uptime']}" if svc['latency'] != '—' else 'Not yet implemented · Phase 3/4'}
+                                    {f"Latency: {svc['latency']}" if svc['latency'] != '—' else '&nbsp;'}
                                 </div>
                             </div>
                         </div>
@@ -273,11 +273,10 @@ def _render_users() -> None:
                         "ward": u_dept.strip() if u_dept else None,
                     }
                     res = create_admin_user(payload)
-                    if res:
-                        st.success(f"Successfully created {u_role} account for {u_email}!")
+                    if res["success"]:
+                        st.session_state["flash"] = f"Created {u_role} account for {u_email}."
                         st.rerun()
-                    else:
-                        st.error("Failed to create account. Check if email already exists or if backend is offline.")
+                    st.error(f"The account was not created. {res['message']}")
 
 
 # ---------------------------------------------------------------------------

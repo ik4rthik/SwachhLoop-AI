@@ -16,16 +16,19 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Uplo
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.api.dependencies import get_current_user, require_staff_or_admin
+from backend.core.config import settings
 from backend.db.session import get_db
 from backend.models.complaint import ComplaintPriority, ComplaintStatus
-from backend.models.task import TaskStatus
 from backend.models.user import User, UserRole
 from backend.repositories import complaint_repo, task_repo, notification_repo
 from backend.schemas.complaint import ComplaintAssign, ComplaintResponse, ComplaintStatusUpdate, MapMarker
 from backend.services.audit_service import (
     ACTION_ASSIGN_TASK, ACTION_SUBMIT_COMPLAINT, ACTION_UPDATE_COMPLAINT_STATUS, log_event
 )
-from backend.services.storage_service import save_upload
+from backend.services import complaint_workflow as workflow
+from backend.services.complaint_analyzer import UrgencyLevel, get_complaint_analyzer
+from backend.services.image_service import store_photo
+from backend.services.waste_detector import get_waste_detector
 from backend.models.notification import NotificationType
 
 logger = logging.getLogger(__name__)
@@ -63,7 +66,43 @@ def _complaint_to_response(c) -> ComplaintResponse:
         waste_confidence=c.waste_confidence,
         assigned_cleaner=assigned_cleaner,
         task_id=task_id,
+        after_image_url=c.task.after_image_url if c.task else None,
+        completed_at=c.task.completed_at if c.task else None,
+        next_statuses=[s.value for s in workflow.next_statuses(c.status, c.task)],
+        can_assign=workflow.can_assign(c.status),
     )
+
+
+async def _assess_report(
+    description: str | None, photo: bytes | None
+) -> tuple[str | None, float | None, ComplaintPriority]:
+    """
+    Suggest (waste type, confidence, priority) for a new report.
+
+    A confidence is returned only when a trained model looked at the photo. The
+    built-in detector guesses from the image shape, so it is not used here.
+    """
+    waste_type: str | None = None
+    confidence: float | None = None
+    priority = ComplaintPriority.MEDIUM
+
+    try:
+        detector = get_waste_detector()
+        if photo and detector.uses_trained_model:
+            detection = await detector.detect(photo)
+            if detection.detected and detection.waste_types:
+                waste_type, confidence = detection.waste_types[0], detection.confidence
+
+        if description:
+            analysis = await get_complaint_analyzer().analyze(description)
+            if waste_type is None and analysis.waste_types and analysis.waste_types[0] != "general waste":
+                waste_type = analysis.waste_types[0]
+            if analysis.urgency in (UrgencyLevel.HIGH, UrgencyLevel.CRITICAL):
+                priority = ComplaintPriority(analysis.urgency.value.upper())
+    except Exception as err:  # A failed suggestion must never lose the report.
+        logger.warning("Automatic assessment of a report failed: %s", err)
+
+    return waste_type, confidence, priority
 
 
 # ---------------------------------------------------------------------------
@@ -78,62 +117,57 @@ def _complaint_to_response(c) -> ComplaintResponse:
 )
 async def submit_complaint(
     request: Request,
-    title: str | None = Form(default=None),
-    description: str | None = Form(default=None),
-    latitude: float | None = Form(default=None),
-    longitude: float | None = Form(default=None),
-    location_label: str | None = Form(default=None),
-    waste_type: str | None = Form(default=None),
-    priority: str = Form(default="MEDIUM"),
+    title: str | None = Form(default=None, max_length=255),
+    description: str | None = Form(default=None, max_length=settings.max_complaint_text_length),
+    latitude: float | None = Form(default=None, ge=-90, le=90),
+    longitude: float | None = Form(default=None, ge=-180, le=180),
+    location_label: str | None = Form(default=None, max_length=300),
+    waste_type: str | None = Form(default=None, max_length=100),
+    priority: str | None = Form(default=None),
     image: UploadFile | None = File(default=None),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> ComplaintResponse:
     """
-    Citizen submits a waste complaint.
-    Optional image upload is stored via storage_service.
-    AI waste_confidence is left null — Phase 4 will populate it.
+    Submit a waste report. It must say what is wrong and where.
+
+    Anything the reporter leaves out (waste type, priority) is suggested from
+    the description; what they do provide is never overwritten.
     """
-    # Validate priority
-    try:
-        priority_enum = ComplaintPriority(priority.upper())
-    except ValueError:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=f"Invalid priority: {priority!r}. Use LOW, MEDIUM, HIGH, or CRITICAL.",
-        )
+    title = (title or "").strip() or None
+    description = (description or "").strip() or None
+    location_label = (location_label or "").strip() or None
+    waste_type = (waste_type or "").strip() or None
 
-    # Handle image upload & AI waste detection
+    def reject(detail: str) -> HTTPException:
+        return HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=detail)
+
+    if title is None and description is None:
+        raise reject("Describe the problem.")
+    if (latitude is None) != (longitude is None):
+        raise reject("Provide both latitude and longitude, or neither.")
+    if location_label is None and latitude is None:
+        raise reject("Provide an address or GPS coordinates so a cleaner can find the place.")
+
+    priority_enum: ComplaintPriority | None = None
+    if priority:
+        try:
+            priority_enum = ComplaintPriority(priority.upper())
+        except ValueError:
+            raise reject(f"Invalid priority: {priority!r}. Use LOW, MEDIUM, HIGH, or CRITICAL.")
+
     image_url: str | None = None
-    file_bytes: bytes | None = None
-    ai_waste_type = waste_type
-    ai_confidence = None
-
+    photo: bytes | None = None
     if image is not None and image.filename:
-        file_bytes = await image.read()
-        if len(file_bytes) > 10 * 1024 * 1024:  # 10 MB limit
-            raise HTTPException(
-                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                detail="Image must be smaller than 10 MB.",
-            )
-        image_url = await save_upload(file_bytes, image.filename, image.content_type or "image/jpeg")
+        image_url, photo = await store_photo(image)
 
-    # Run AI analysis and waste detection (Phase 4)
-    try:
-        if file_bytes and len(file_bytes) > 10:
-            from backend.services.waste_detector import get_waste_detector
-            det = await get_waste_detector().detect(file_bytes)
-            if det.detected:
-                ai_waste_type = ai_waste_type or (det.waste_types[0] if det.waste_types else None)
-                ai_confidence = det.confidence
-        elif description:
-            from backend.services.complaint_analyzer import get_complaint_analyzer
-            ana = await get_complaint_analyzer().analyze(description)
-            if ana.waste_types:
-                ai_waste_type = ai_waste_type or ana.waste_types[0]
-                ai_confidence = 0.75
-    except Exception as err:
-        logger.warning("AI enrichment on complaint submission encountered non-fatal error: %s", err)
+    suggested_type, confidence, suggested_priority = await _assess_report(description, photo)
+    if waste_type is not None:
+        confidence = None  # The reporter chose the type, so no model confidence applies.
+
+    if title is None:
+        first_line = description.splitlines()[0]
+        title = first_line if len(first_line) <= 80 else first_line[:79].rstrip() + "…"
 
     complaint = await complaint_repo.create_complaint(
         db=db,
@@ -143,10 +177,10 @@ async def submit_complaint(
         latitude=latitude,
         longitude=longitude,
         location_label=location_label,
-        waste_type=ai_waste_type,
-        priority=priority_enum,
+        waste_type=waste_type or suggested_type,
+        priority=priority_enum or suggested_priority,
         image_url=image_url,
-        waste_confidence=ai_confidence,
+        waste_confidence=confidence,
     )
 
     await log_event(
@@ -315,9 +349,37 @@ async def update_status(
             detail=f"Invalid status: {target_status!r}",
         )
 
-    complaint = await complaint_repo.update_complaint_status(db, complaint_id, status_enum)
+    complaint = await complaint_repo.get_complaint_by_id(db, complaint_id)
     if complaint is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Complaint not found.")
+
+    task = complaint.task
+    error = workflow.status_change_error(complaint.status, status_enum, task)
+    if error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=error)
+
+    # Sent back for re-cleaning: the cleaner must work again and take a new photo.
+    if status_enum == ComplaintStatus.CLEANING and task is not None:
+        await task_repo.reopen_task(db, task)
+        if task.assigned_to is not None:
+            await notification_repo.create_notification(
+                db=db,
+                user_id=task.assigned_to,
+                title="Cleanup Needs More Work",
+                message=f"Complaint #{complaint_id} was sent back. Clean the site again and upload a new after-photo.",
+                type=NotificationType.WARNING,
+            )
+
+    await complaint_repo.update_complaint_status(db, complaint_id, status_enum)
+
+    if status_enum == ComplaintStatus.RESOLVED:
+        await notification_repo.create_notification(
+            db=db,
+            user_id=complaint.citizen_id,
+            title="Complaint Resolved",
+            message=f"Your complaint #{complaint_id} has been cleaned and checked by municipal staff.",
+            type=NotificationType.SUCCESS,
+        )
 
     await log_event(
         db,
@@ -365,12 +427,19 @@ async def assign_complaint(
     complaint = await complaint_repo.get_complaint_by_id(db, complaint_id, load_citizen=False)
     if complaint is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Complaint not found.")
+    if not workflow.can_assign(complaint.status):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"A complaint in {complaint.status.value} cannot be assigned.",
+        )
 
     # Check cleaner exists
     from backend.repositories.user_repo import get_user_by_id
     cleaner = await get_user_by_id(db, target_cleaner_id)
     if cleaner is None or cleaner.role != UserRole.CLEANER:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Cleaner not found.")
+    if not cleaner.is_active:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This cleaner's account is inactive.")
 
     # Create or update task
     existing_task = await task_repo.get_task_by_complaint_id(db, complaint_id)
@@ -380,12 +449,10 @@ async def assign_complaint(
             complaint_id=complaint_id,
             assigned_to=target_cleaner_id,
             assigned_by=current_user.id,
+            before_image_url=complaint.image_url,
         )
     else:
-        existing_task.assigned_to = target_cleaner_id
-        existing_task.assigned_by = current_user.id
-        existing_task.status = TaskStatus.PENDING
-        await db.flush()
+        await task_repo.reassign_task(db, existing_task, target_cleaner_id, current_user.id)
 
     # Update complaint status to ASSIGNED
     await complaint_repo.update_complaint_status(db, complaint_id, ComplaintStatus.ASSIGNED)
