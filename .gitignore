@@ -79,6 +79,7 @@ data/processed/
 *.json
 !docs/*.json
 !data/*.json
+!evaluations/datasets/*.json
 
 # --- Logs ---
 *.log

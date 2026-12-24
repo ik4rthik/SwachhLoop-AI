@@ -51,6 +51,10 @@ class WasteDetectorService(ABC):
     implement every abstract method.
     """
 
+    # True only for implementations that run a trained model. Results from any
+    # other implementation must not be stored or shown as AI findings.
+    uses_trained_model: bool = False
+
     @abstractmethod
     async def detect(self, image_bytes: bytes) -> DetectionResult:
         """
@@ -221,7 +225,8 @@ class VisionWasteDetector(WasteDetectorService):
         self.fallback = RuleBasedWasteDetector()
 
     async def _call_external_vision(self, image_bytes: bytes) -> DetectionResult:
-        # In a deployment with cloud vision API, external HTTP call runs here
+        # NOT IMPLEMENTED: no provider is called yet, so this returns the local
+        # heuristic. Set uses_trained_model = True once a real call exists.
         return await self.fallback.detect(image_bytes)
 
     async def detect(self, image_bytes: bytes) -> DetectionResult:

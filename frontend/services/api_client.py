@@ -1,41 +1,49 @@
 """
-SwachhLoop AI — Frontend API Client (Phase 3)
-==============================================
+SwachhLoop AI — Frontend API Client
+=====================================
 All data fetching for the frontend goes through this module.
 
-Phase 3: Real httpx calls to the FastAPI backend.
-         Mock data fallback preserved for demo/offline mode.
+Failures are never hidden:
+  - A page that cannot load its data shows the reason and stops.
+  - A save that fails returns {"success": False, "message": <reason>}.
+  - Sample data appears only with DEMO_MODE=true, which also shows a banner
+    and refuses to save anything.
 
-IMPORTANT: Streamlit is synchronous. All API calls use httpx sync client.
-
-Authentication:
-    Token stored in st.session_state["access_token"]
-    All authenticated calls pass Authorization: Bearer {token}
-
-Error handling:
-    - 401 → session cleared → redirected to login
-    - 403 → access denied message shown
-    - 404 → None returned
-    - Other errors → fallback to mock data with warning shown
+Text written by users is HTML-escaped by the _normalize_* functions, because
+the pages place it inside HTML.
 """
 
-import os
+import html
 import logging
+import os
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import httpx
 import streamlit as st
+from dotenv import load_dotenv
+
+load_dotenv()
 
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # Configuration
 # ---------------------------------------------------------------------------
-API_BASE_URL = os.environ.get("API_BASE_URL", "http://localhost:8000")
-_TIMEOUT = 10.0  # seconds
+API_BASE_URL = os.environ.get("API_BASE_URL", "http://localhost:8000").rstrip("/")
+# Free hosting can take about a minute to wake the backend up.
+_TIMEOUT = httpx.Timeout(75.0, connect=10.0)
+
+
+def _env_flag(name: str) -> bool:
+    return os.environ.get(name, "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+DEMO_MODE = _env_flag("DEMO_MODE")
+_DEMO_NOT_SAVED = "This is a demo with sample data, so nothing was saved."
 
 # ---------------------------------------------------------------------------
-# Fallback mock data (for demo mode / offline / unavailable backend)
+# Sample data (used only when DEMO_MODE=true)
 # ---------------------------------------------------------------------------
 from frontend.data.mock_data import (
     DEMO_USERS,
@@ -55,180 +63,170 @@ from frontend.data.mock_data import (
 # Internal helpers
 # ---------------------------------------------------------------------------
 
-def _get_token() -> str | None:
-    """Return the JWT token from Streamlit session state."""
-    return st.session_state.get("access_token")
+class ApiError(Exception):
+    """A request failed. The message is safe to show to the user."""
+
+    def __init__(self, message: str, status_code: int | None = None) -> None:
+        super().__init__(message)
+        self.status_code = status_code
 
 
-def _auth_headers() -> dict[str, str]:
-    """Build Authorization header dict."""
-    token = _get_token()
-    if token:
-        return {"Authorization": f"Bearer {token}"}
-    return {}
+def _error_message(response: httpx.Response) -> str:
+    if response.status_code in (502, 503, 504):
+        return "The server is starting up or unavailable. Please try again in a minute."
+    try:
+        detail = response.json().get("detail")
+    except (ValueError, AttributeError):
+        detail = None
+    if response.status_code >= 500 or not detail:
+        return f"The server could not complete the request (error {response.status_code})."
+    if isinstance(detail, list):  # FastAPI validation errors
+        return "; ".join(
+            f"{str(item.get('loc', ['field'])[-1]).replace('_', ' ')}: {item.get('msg', 'invalid')}"
+            for item in detail
+        )
+    return str(detail)
 
 
-def _handle_401() -> None:
-    """Clear session and trigger redirect to login."""
+def _request(method: str, path: str, **kwargs: Any) -> Any:
+    """Call the backend and return its JSON, or raise ApiError."""
+    token = st.session_state.get("access_token")
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    try:
+        response = httpx.request(
+            method, f"{API_BASE_URL}{path}", headers=headers, timeout=_TIMEOUT, **kwargs
+        )
+    except httpx.TimeoutException as err:
+        logger.warning("%s %s timed out", method, path)
+        raise ApiError("The server took too long to answer. Please try again.") from err
+    except httpx.HTTPError as err:
+        logger.warning("%s %s failed: %s", method, path, type(err).__name__)
+        raise ApiError("Cannot reach the SwachhLoop server. Please try again shortly.") from err
+
+    if response.status_code == 401 and token:
+        _end_session()
+    if response.is_error:
+        logger.warning("%s %s returned %s", method, path, response.status_code)
+        raise ApiError(_error_message(response), response.status_code)
+    try:
+        return response.json()
+    except ValueError as err:
+        raise ApiError("The server sent an unexpected answer.") from err
+
+
+def _end_session() -> None:
+    """Sign out and return to the login page."""
     for key in list(st.session_state.keys()):
         del st.session_state[key]
     st.session_state["current_page_root"] = "login"
-    st.warning("Your session has expired. Please sign in again.")
+    st.session_state["login_notice"] = "Your session has expired. Please sign in again."
     st.rerun()
 
 
-def _api_get(path: str, params: dict | None = None) -> Any | None:
-    """
-    Perform a GET request to the backend API.
-    Returns parsed JSON or None on error.
-    """
+def _load(path: str, params: dict | None = None) -> Any:
+    """Fetch data a page cannot be shown without; on failure say why and stop."""
     try:
-        resp = httpx.get(
-            f"{API_BASE_URL}{path}",
-            headers=_auth_headers(),
-            params=params,
-            timeout=_TIMEOUT,
-        )
-        if resp.status_code == 401:
-            _handle_401()
-            return None
-        if resp.status_code == 403:
-            st.error("Access denied. You do not have permission for this action.")
-            return None
-        if resp.status_code == 404:
-            return None
-        resp.raise_for_status()
-        return resp.json()
-    except httpx.ConnectError:
-        logger.warning(f"Backend unreachable at {API_BASE_URL}. Using mock data.")
-        return None
-    except Exception as exc:
-        logger.error(f"API GET {path} failed: {exc}")
-        return None
+        return _request("GET", path, params=params)
+    except ApiError as err:
+        st.error(f"Could not load this page. {err}")
+        st.button("Try again", key="retry_load")
+        st.stop()
 
 
-def _api_post(path: str, json: dict | None = None, data: dict | None = None, files: dict | None = None) -> Any | None:
-    """Perform a POST request to the backend API."""
+def _load_one(path: str) -> dict | None:
+    """Fetch a single record. None means it does not exist or is not yours."""
     try:
-        resp = httpx.post(
-            f"{API_BASE_URL}{path}",
-            headers=_auth_headers(),
-            json=json,
-            data=data,
-            files=files,
-            timeout=_TIMEOUT,
-        )
-        if resp.status_code == 401:
-            _handle_401()
+        return _request("GET", path)
+    except ApiError as err:
+        if err.status_code in (403, 404):
             return None
-        if resp.status_code == 403:
-            st.error("Access denied.")
-            return None
-        resp.raise_for_status()
-        return resp.json()
-    except httpx.ConnectError:
-        logger.warning(f"Backend unreachable at {API_BASE_URL}.")
-        return None
-    except Exception as exc:
-        logger.error(f"API POST {path} failed: {exc}")
-        return None
+        st.error(f"Could not load this page. {err}")
+        st.button("Try again", key="retry_load")
+        st.stop()
 
 
-def _api_patch(path: str, json: dict | None = None, params: dict | None = None) -> Any | None:
-    """Perform a PATCH request to the backend API."""
+def _save(method: str, path: str, **kwargs: Any) -> dict:
+    """Send a change. The result always says whether the server accepted it."""
+    if DEMO_MODE:
+        return {"success": False, "message": _DEMO_NOT_SAVED}
     try:
-        resp = httpx.patch(
-            f"{API_BASE_URL}{path}",
-            headers=_auth_headers(),
-            json=json,
-            params=params,
-            timeout=_TIMEOUT,
-        )
-        if resp.status_code == 401:
-            _handle_401()
-            return None
-        if resp.status_code == 403:
-            st.error("Access denied.")
-            return None
-        resp.raise_for_status()
-        return resp.json()
-    except httpx.ConnectError:
-        logger.warning(f"Backend unreachable at {API_BASE_URL}.")
-        return None
-    except Exception as exc:
-        logger.error(f"API PATCH {path} failed: {exc}")
-        return None
+        return {"success": True, "message": "", "data": _request(method, path, **kwargs)}
+    except ApiError as err:
+        return {"success": False, "message": str(err)}
 
 
-def _is_backend_up() -> bool:
-    """Quick check whether backend is reachable."""
+def _safe(value: Any, default: str = "—") -> str:
+    """Escape user text for use inside the pages' HTML."""
+    if value is None or value == "":
+        return default
+    return html.escape(str(value)).replace("\r", "").replace("\n", "<br>")
+
+
+@st.cache_data(ttl=600, max_entries=100, show_spinner=False)
+def _fetch_photo(url: str) -> bytes:
+    response = httpx.get(url, timeout=_TIMEOUT)
+    response.raise_for_status()
+    return response.content
+
+
+def show_photo(image_url: str | None, caption: str, missing: str = "No photo was provided.") -> None:
+    """Display a stored photo, or say plainly why there is none."""
+    if not image_url:
+        st.caption(f"{caption}: {missing}")
+        return
     try:
-        resp = httpx.get(f"{API_BASE_URL}/health", timeout=3.0)
-        return resp.status_code == 200
-    except Exception:
-        return False
+        st.image(_fetch_photo(f"{API_BASE_URL}{image_url}"), caption=caption, use_container_width=True)
+    except httpx.HTTPError:
+        st.warning(f"{caption}: the photo could not be loaded.")
 
 
 # ---------------------------------------------------------------------------
 # Authentication
 # ---------------------------------------------------------------------------
 
-def authenticate_user(email: str, password: str) -> dict | None:
+def authenticate_user(email: str, password: str) -> dict:
     """
-    Authenticate against the real backend.
-    Falls back to mock DEMO_USERS if backend is unreachable.
-
-    Returns the user dict (compatible with Phase 2 session state format)
-    and stores the JWT token in st.session_state["access_token"].
+    Sign in. Returns {"success", "message", "user"}; on success the token is
+    kept in st.session_state["access_token"].
     """
-    if not _is_backend_up():
-        # Offline fallback — Phase 2 demo mode
+    if DEMO_MODE:
         for user in DEMO_USERS:
             if user["email"].lower() == email.lower() and user["password"] == password:
-                st.session_state["access_token"] = None  # No real token in demo mode
-                st.session_state["demo_mode"] = True
-                return user
-        return None
+                return {"success": True, "message": "", "user": user}
+        return {"success": False, "message": "Invalid email or password."}
 
-    result = _api_post("/api/auth/login", json={"email": email, "password": password})
-    if result is None:
-        return None
+    result = _save("POST", "/api/auth/login", json={"email": email, "password": password})
+    if result["success"]:
+        st.session_state["access_token"] = result["data"]["access_token"]
+        result["user"] = _normalize_user(result["data"]["user"])
+    return result
 
-    token = result.get("access_token")
-    user_data = result.get("user", {})
 
-    if not token or not user_data:
-        return None
-
-    # Store token for subsequent requests
-    st.session_state["access_token"] = token
-    st.session_state["demo_mode"] = False
-
-    # Normalize API response to match Phase 2 session state format
-    return _normalize_user(user_data)
+def register_citizen(full_name: str, email: str, password: str, phone: str | None, ward: str | None) -> dict:
+    """Create a citizen account."""
+    return _save("POST", "/api/auth/register", json={
+        "full_name": full_name,
+        "email": email,
+        "password": password,
+        "phone": phone or None,
+        "ward": ward or None,
+    })
 
 
 def _normalize_user(api_user: dict) -> dict:
-    """
-    Convert API UserResponse to the dict format Phase 2 pages expect.
-    Preserves all fields pages use (id, name, email, role, avatar_initials, ward, etc.)
-    """
+    """Convert the API user to the format the pages expect."""
+    name = api_user.get("full_name", "")
     return {
-        "id": str(api_user.get("id", "")),  # Pages use string IDs
-        "name": api_user.get("full_name", ""),
-        "email": api_user.get("email", ""),
+        "id": str(api_user.get("id", "")),
+        "name": _safe(name, ""),
+        "email": _safe(api_user.get("email"), ""),
         "role": api_user.get("role", "citizen"),
-        "avatar_initials": api_user.get("avatar_initials") or _make_initials(api_user.get("full_name", "")),
-        "ward": api_user.get("ward"),
-        "phone": api_user.get("phone"),
-        "joined": "—",  # Not returned by API; could add created_at formatting
-        "employee_id": api_user.get("employee_id"),
-        "department": api_user.get("department"),
-        # Citizen-specific defaults (populated from complaints count in Phase 4)
-        "total_reports": 0,
-        "resolved": 0,
-        # Cleaner-specific defaults
-        "tasks_completed": 0,
+        "avatar_initials": _safe(api_user.get("avatar_initials") or _make_initials(name)),
+        "ward": _safe(api_user.get("ward")),
+        "phone": _safe(api_user.get("phone")),
+        "joined": _fmt_datetime(api_user.get("created_at"))[:10],
+        "employee_id": _safe(api_user.get("employee_id")),
+        "department": _safe(api_user.get("department")),
     }
 
 
@@ -238,8 +236,23 @@ def _make_initials(name: str) -> str:
 
 
 def get_demo_users() -> list[dict]:
-    """Return demo user credentials for the login page quick-fill."""
-    return [{"email": u["email"], "role": u["role"], "name": u["name"]} for u in DEMO_USERS]
+    """
+    Accounts for the login page's quick-fill. Empty on a real deployment, so the
+    login page never advertises working credentials to the public.
+    """
+    production = os.environ.get("APP_ENV", "").strip().lower() == "production"
+    if not DEMO_MODE and (production or not _env_flag("SEED_DEMO_USERS")):
+        return []
+    password = os.environ.get("DEMO_USER_PASSWORD", "demo123")
+    return [
+        {
+            "email": u["email"],
+            "role": u["role"],
+            "name": u["name"],
+            "password": u["password"] if DEMO_MODE else password,
+        }
+        for u in DEMO_USERS
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -247,170 +260,142 @@ def get_demo_users() -> list[dict]:
 # ---------------------------------------------------------------------------
 
 def get_complaints(citizen_id: str | None = None) -> list[dict]:
-    """
-    Fetch complaints from the real API.
-    Falls back to mock if backend unavailable.
-    """
-    params = {}
-    if citizen_id:
-        params["citizen_id"] = citizen_id  # Ignored server-side for citizens (JWT enforces it)
-
-    result = _api_get("/api/complaints", params=params if not citizen_id else None)
-    if result is None:
-        # Fallback
+    """Fetch complaints. The backend limits the list to what the user may see."""
+    if DEMO_MODE:
         if citizen_id:
             return [c for c in MOCK_COMPLAINTS if c.get("citizen_id") == citizen_id]
         return MOCK_COMPLAINTS
-
-    return [_normalize_complaint(c) for c in result]
+    return [_normalize_complaint(c) for c in _load("/api/complaints")]
 
 
 def get_complaint_by_id(complaint_id: str) -> dict | None:
-    result = _api_get(f"/api/complaints/{complaint_id}")
-    if result is None:
-        # Fallback
-        for c in MOCK_COMPLAINTS:
-            if c["id"] == complaint_id:
-                return c
+    if DEMO_MODE:
+        return next((c for c in MOCK_COMPLAINTS if c["id"] == complaint_id), None)
+    result = _load_one(f"/api/complaints/{complaint_id}")
+    return _normalize_complaint(result) if result else None
+
+
+def submit_complaint(
+    *,
+    description: str,
+    location_label: str,
+    waste_type: str | None = None,
+    latitude: float | None = None,
+    longitude: float | None = None,
+    photo: Any = None,
+) -> dict:
+    """
+    Submit a waste report. `photo` is a Streamlit upload or None.
+
+    Arguments are named after the API's form fields, so a misspelt field is an
+    error here rather than being dropped without notice.
+    """
+    fields = {
+        "description": description,
+        "location_label": location_label,
+        "waste_type": waste_type,
+        "latitude": latitude,
+        "longitude": longitude,
+    }
+    data = {name: str(value) for name, value in fields.items() if value not in (None, "")}
+    result = _save("POST", "/api/complaints", data=data, files=_photo_part(photo))
+    if result["success"]:
+        result["complaint_id"] = str(result["data"]["id"])
+        result["status"] = result["data"]["status"]
+        result["photo_saved"] = bool(result["data"]["image_url"])
+    return result
+
+
+def _photo_part(photo: Any) -> dict | None:
+    if photo is None:
         return None
-    return _normalize_complaint(result)
-
-
-def submit_complaint(complaint_data: dict) -> dict:
-    """
-    Submit a new waste complaint.
-    complaint_data may contain: title, description, latitude, longitude,
-    location_label, waste_type, priority, image (bytes or None).
-    """
-    form_data = {
-        k: str(v) for k, v in complaint_data.items()
-        if k != "image" and v is not None
-    }
-
-    files = None
-    image = complaint_data.get("image")
-    if image is not None:
-        if isinstance(image, bytes):
-            files = {"image": ("waste_image.jpg", image, "image/jpeg")}
-        elif hasattr(image, "read"):
-            files = {"image": (getattr(image, "name", "upload.jpg"), image.read(), "image/jpeg")}
-
-    if files:
-        result = _api_post("/api/complaints", data=form_data, files=files)
-    else:
-        result = _api_post("/api/complaints", data=form_data)
-
-    if result is None:
-        import random
-        return {
-            "success": True,
-            "complaint_id": f"CMP-DEMO-{random.randint(900, 999):04d}",
-            "status": "SUBMITTED",
-            "message": "Report submitted (demo mode — backend unavailable).",
-        }
-
-    return {
-        "success": True,
-        "complaint_id": str(result.get("id", "?")),
-        "status": result.get("status", "SUBMITTED"),
-        "message": "Report submitted successfully.",
-    }
+    return {"image": (photo.name, photo.getvalue(), photo.type or "image/jpeg")}
 
 
 def _normalize_complaint(api_complaint: dict) -> dict:
-    """Normalize API complaint response to Phase 2 mock format."""
+    """Convert an API complaint to the format the pages expect."""
     citizen = api_complaint.get("citizen") or {}
+    status = api_complaint["status"]
+    confidence = api_complaint.get("waste_confidence")
+    completed_at = api_complaint.get("completed_at")
+    lat, lon = api_complaint.get("latitude"), api_complaint.get("longitude")
+    location = api_complaint.get("location_label") or (f"{lat:.5f}, {lon:.5f}" if lat is not None else None)
     return {
-        "id": str(api_complaint.get("id", "")),
-        "citizen_id": str(api_complaint.get("citizen_id", "")),
-        "citizen_name": citizen.get("full_name", "—"),
-        "title": api_complaint.get("title") or "Untitled Complaint",
-        "description": api_complaint.get("description", ""),
-        "waste_type": api_complaint.get("waste_type", "Unknown"),
-        "location": api_complaint.get("location_label", "—"),
-        "lat": api_complaint.get("latitude"),
-        "lon": api_complaint.get("longitude"),
-        "priority": api_complaint.get("priority", "MEDIUM"),
-        "status": api_complaint.get("status", "SUBMITTED"),
-        "reported_at": _fmt_datetime(api_complaint.get("reported_at", "")),
+        "id": str(api_complaint["id"]),
+        "citizen_id": str(api_complaint["citizen_id"]),
+        "citizen_name": _safe(citizen.get("full_name")),
+        "title": _safe(api_complaint.get("title"), "Untitled Complaint"),
+        "description": _safe(api_complaint.get("description")),
+        "waste_type": _safe(api_complaint.get("waste_type"), "Not identified"),
+        "location": _safe(location),
+        "lat": lat,
+        "lon": lon,
+        "priority": api_complaint["priority"],
+        "status": status,
+        "reported_at": _fmt_datetime(api_complaint.get("reported_at")),
         "image_url": api_complaint.get("image_url"),
-        "ai_confidence": int((api_complaint.get("waste_confidence") or 0) * 100) or None,
-        "ai_reason": "AI analysis pending (Phase 4).",
-        "assigned_cleaner": api_complaint.get("assigned_cleaner"),
-        "timeline": _build_timeline(api_complaint.get("status", "SUBMITTED")),
+        "after_image_url": api_complaint.get("after_image_url"),
+        "ai_confidence": round(confidence * 100) if confidence is not None else None,
+        "ai_reason": (
+            "Waste type identified from the photo."
+            if confidence is not None
+            else "Suggested from the reporter's own words. No AI model has examined the photo."
+        ),
+        "assigned_cleaner": _safe(api_complaint.get("assigned_cleaner"), "") or None,
+        "completed_at": _fmt_datetime(completed_at),
+        "next_statuses": api_complaint.get("next_statuses", []),
+        "can_assign": api_complaint.get("can_assign", False),
+        "timeline": _build_timeline(status),
     }
 
 
 def assign_complaint(complaint_id: str, cleaner_id: int) -> dict:
-    """Assign a complaint to a cleaner (creates task and updates status)."""
-    result = _api_patch(f"/api/complaints/{complaint_id}/assign", params={"cleaner_id": cleaner_id})
-    if result is None:
-        return {"success": True, "complaint_id": complaint_id, "cleaner_id": cleaner_id, "status": "ASSIGNED"}
-    return {
-        "success": True,
-        "complaint_id": str(result.get("id")),
-        "status": result.get("status", "ASSIGNED"),
-        "assigned_cleaner": result.get("assigned_cleaner"),
-    }
+    """Assign a complaint to a cleaner (creates the cleaning task)."""
+    return _save("PATCH", f"/api/complaints/{complaint_id}/assign", json={"cleaner_id": cleaner_id})
 
 
 def update_complaint_status(complaint_id: str, new_status: str) -> dict:
-    """Update complaint status (staff/admin)."""
-    result = _api_patch(f"/api/complaints/{complaint_id}/status", params={"new_status": new_status})
-    if result is None:
-        return {"success": True, "complaint_id": complaint_id, "status": new_status}
-    return {
-        "success": True,
-        "complaint_id": str(result.get("id")),
-        "status": result.get("status", new_status),
-    }
+    """Change a complaint's status (staff/admin)."""
+    return _save("PATCH", f"/api/complaints/{complaint_id}/status", json={"status": new_status})
 
 
 def get_cleaners() -> list[dict]:
-    """Get active cleaners for assignment dropdown."""
-    result = _api_get("/api/tasks/cleaners")
-    if result is None:
-        return [
-            {"id": 2, "name": "Rajan Pillai", "email": "cleaner@swachhloop.ai", "ward": "Zone B — Thrissur"},
-        ]
-    return [
-        {
-            "id": c.get("id"),
-            "name": c.get("full_name", ""),
-            "email": c.get("email", ""),
-            "ward": c.get("ward") or "—",
-        }
-        for c in result
-    ]
+    """Active cleaners. Names are plain text, for use in a dropdown."""
+    if DEMO_MODE:
+        return [{"id": 2, "name": "Rajan Pillai"}]
+    return [{"id": c["id"], "name": c["full_name"]} for c in _load("/api/tasks/cleaners")]
 
 
-def create_admin_user(user_data: dict) -> dict | None:
-    """Admin creates a privileged user account."""
-    return _api_post("/api/admin/users", json=user_data)
+def create_admin_user(user_data: dict) -> dict:
+    """Admin creates an account for any role."""
+    return _save("POST", "/api/admin/users", json=user_data)
 
 
+# India has one time zone and no daylight saving
+KERALA_TIME = timezone(timedelta(hours=5, minutes=30))
 
-def _fmt_datetime(dt_str: str) -> str:
-    if not dt_str:
+
+def _fmt_datetime(value: str | None) -> str:
+    if not value:
         return "—"
     try:
-        from datetime import datetime
-        dt = datetime.fromisoformat(dt_str.replace("Z", "+00:00"))
-        return dt.strftime("%Y-%m-%d %H:%M")
-    except Exception:
-        return dt_str[:16] if len(dt_str) > 16 else dt_str
+        moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if moment.tzinfo is None:  # SQLite returns UTC without saying so
+            moment = moment.replace(tzinfo=timezone.utc)
+        return moment.astimezone(KERALA_TIME).strftime("%Y-%m-%d %H:%M")
+    except ValueError:
+        return html.escape(value[:16])
 
 
 _STATUS_ORDER = ["SUBMITTED", "VALIDATED", "ASSIGNED", "CLEANING", "VERIFICATION", "RESOLVED"]
 
 
 def _build_timeline(current_status: str) -> list[dict]:
-    try:
-        idx = _STATUS_ORDER.index(current_status)
-    except ValueError:
-        idx = 0
+    if current_status == "ESCALATED":
+        return [{"step": s, "done": True, "time": None} for s in ("SUBMITTED", "ESCALATED")]
+    reached = _STATUS_ORDER.index(current_status)
     return [
-        {"step": s, "done": i <= idx, "time": None}
+        {"step": s, "done": i <= reached, "time": None}
         for i, s in enumerate(_STATUS_ORDER)
     ]
 
@@ -420,45 +405,48 @@ def _build_timeline(current_status: str) -> list[dict]:
 # ---------------------------------------------------------------------------
 
 def get_tasks(cleaner_id: str | None = None) -> list[dict]:
-    result = _api_get("/api/tasks")
-    if result is None:
+    if DEMO_MODE:
         return MOCK_TASKS
-    return [_normalize_task(t) for t in result]
+    return [_normalize_task(t) for t in _load("/api/tasks")]
 
 
 def get_task_by_id(task_id: str) -> dict | None:
-    result = _api_get(f"/api/tasks/{task_id}")
-    if result is None:
-        for t in MOCK_TASKS:
-            if t["id"] == task_id:
-                return t
-        return None
-    return _normalize_task(result)
+    if DEMO_MODE:
+        return next((t for t in MOCK_TASKS if t["id"] == task_id), None)
+    result = _load_one(f"/api/tasks/{task_id}")
+    return _normalize_task(result) if result else None
 
 
-def update_task_status(task_id: str, status: str) -> dict:
-    result = _api_patch(f"/api/tasks/{task_id}", json={"status": status})
-    if result is None:
-        return {"success": True, "task_id": task_id, "new_status": status}
-    return {"success": True, "task_id": str(result.get("id")), "new_status": result.get("status")}
+def start_task(task_id: str) -> dict:
+    return _save("PATCH", f"/api/tasks/{task_id}", json={"status": "IN_PROGRESS"})
+
+
+def finish_task(task_id: str, photo: Any) -> dict:
+    """Upload the after-photo, then complete the task. Safe to retry."""
+    uploaded = _save("POST", f"/api/tasks/{task_id}/evidence", files=_photo_part(photo))
+    if not uploaded["success"]:
+        return uploaded
+    return _save("PATCH", f"/api/tasks/{task_id}", json={"status": "COMPLETED"})
 
 
 def _normalize_task(api_task: dict) -> dict:
+    lat, lon = api_task.get("complaint_latitude"), api_task.get("complaint_longitude")
+    location = api_task.get("complaint_location") or (f"{lat:.5f}, {lon:.5f}" if lat is not None else None)
     return {
-        "id": str(api_task.get("id", "")),
-        "complaint_id": str(api_task.get("complaint_id", "")),
-        "title": api_task.get("complaint_title") or f"Task #{api_task.get('id', '?')}",
-        "waste_type": api_task.get("complaint_waste_type", "Unknown"),
-        "location": api_task.get("complaint_location", "—"),
-        "lat": api_task.get("complaint_latitude"),
-        "lon": api_task.get("complaint_longitude"),
-        "priority": api_task.get("complaint_priority", "MEDIUM"),
-        "distance": api_task.get("distance", "—"),
-        "estimated_time": api_task.get("estimated_time", "—"),
-        "reported_at": _fmt_datetime(api_task.get("created_at", "")),
-        "assigned_at": _fmt_datetime(api_task.get("assigned_at", "")),
-        "status": api_task.get("status", "PENDING"),
-        "description": api_task.get("notes", ""),
+        "id": str(api_task["id"]),
+        "complaint_id": str(api_task["complaint_id"]),
+        "title": _safe(api_task.get("complaint_title"), f"Task #{api_task['id']}"),
+        "waste_type": _safe(api_task.get("complaint_waste_type"), "Not identified"),
+        "location": _safe(location),
+        "lat": lat,
+        "lon": lon,
+        "priority": api_task.get("complaint_priority") or "MEDIUM",
+        "distance": _safe(api_task.get("distance")),
+        "estimated_time": _safe(api_task.get("estimated_time")),
+        "reported_at": _fmt_datetime(api_task.get("created_at")),
+        "assigned_at": _fmt_datetime(api_task.get("assigned_at")),
+        "status": api_task["status"],
+        "description": _safe(api_task.get("complaint_description")),
         "image_url": api_task.get("before_image_url"),
         "after_image_url": api_task.get("after_image_url"),
     }
@@ -469,22 +457,28 @@ def _normalize_task(api_task: dict) -> dict:
 # ---------------------------------------------------------------------------
 
 def get_notifications(role: str) -> list[dict]:
-    """
-    Fetch notifications for the current user.
-    The role parameter is kept for API compatibility but JWT determines the user.
-    """
-    result = _api_get("/api/notifications")
-    if result is None:
+    """Notifications for the signed-in user."""
+    if DEMO_MODE:
         return MOCK_NOTIFICATIONS.get(role, [])
-    return [_normalize_notification(n) for n in result]
+    return [_normalize_notification(n) for n in _load("/api/notifications")]
+
+
+def count_unread(role: str) -> int:
+    """Unread count for the top bar, which must not block the page if it fails."""
+    if DEMO_MODE:
+        return sum(1 for n in MOCK_NOTIFICATIONS.get(role, []) if not n.get("read", True))
+    try:
+        return sum(1 for n in _request("GET", "/api/notifications") if not n["is_read"])
+    except ApiError:
+        return 0
 
 
 def _normalize_notification(api_notif: dict) -> dict:
     return {
         "id": str(api_notif.get("id", "")),
         "type": api_notif.get("type", "info"),
-        "title": api_notif.get("title", ""),
-        "message": api_notif.get("message", ""),
+        "title": _safe(api_notif.get("title"), ""),
+        "message": _safe(api_notif.get("message"), ""),
         "time": _fmt_datetime(api_notif.get("created_at", "")),
         "read": api_notif.get("is_read", False),
     }
@@ -495,8 +489,7 @@ def _normalize_notification(api_notif: dict) -> dict:
 # ---------------------------------------------------------------------------
 
 def get_map_markers(filter_type: str | None = None) -> list[dict]:
-    result = _api_get("/api/complaints/map-markers")
-    if result is None:
+    if DEMO_MODE:
         if filter_type:
             return [m for m in MOCK_MAP_MARKERS if m["type"] == filter_type]
         return MOCK_MAP_MARKERS
@@ -507,10 +500,10 @@ def get_map_markers(filter_type: str | None = None) -> list[dict]:
             "lat": m.get("lat"),
             "lon": m.get("lon"),
             "type": m.get("type", "MEDIUM"),
-            "label": m.get("label", ""),
+            "label": _safe(m.get("label"), ""),
             "complaint_id": str(m.get("complaint_id", "")),
         }
-        for m in result
+        for m in _load("/api/complaints/map-markers")
     ]
     if filter_type:
         markers = [m for m in markers if m["type"] == filter_type]
@@ -518,11 +511,10 @@ def get_map_markers(filter_type: str | None = None) -> list[dict]:
 
 
 # ---------------------------------------------------------------------------
-# Awareness (static for now — Phase 4 will add RAG)
+# Awareness (static content)
 # ---------------------------------------------------------------------------
 
 def get_awareness_content(language: str = "en") -> list[dict]:
-    """Awareness content is static for Phase 3. RAG pipeline comes in Phase 4."""
     return MOCK_AWARENESS_CONTENT
 
 
@@ -531,10 +523,9 @@ def get_awareness_content(language: str = "en") -> list[dict]:
 # ---------------------------------------------------------------------------
 
 def get_all_users() -> list[dict]:
-    result = _api_get("/api/admin/users")
-    if result is None:
+    if DEMO_MODE:
         return MOCK_USERS_ADMIN
-    return [_normalize_admin_user(u) for u in result]
+    return [_normalize_admin_user(u) for u in _load("/api/admin/users")]
 
 
 def _normalize_admin_user(api_user: dict) -> dict:
@@ -546,42 +537,39 @@ def _normalize_admin_user(api_user: dict) -> dict:
     }
     return {
         "id": str(api_user.get("id", "")),
-        "name": api_user.get("full_name", ""),
-        "email": api_user.get("email", ""),
+        "name": _safe(api_user.get("full_name"), ""),
+        "email": _safe(api_user.get("email"), ""),
         "role": role_display.get(api_user.get("role", ""), api_user.get("role", "")),
-        "ward": api_user.get("ward") or "—",
+        "ward": _safe(api_user.get("ward")),
         "status": "Active" if api_user.get("is_active", True) else "Inactive",
         "joined": _fmt_datetime(api_user.get("created_at", "")),
     }
 
 
 def get_system_health() -> list[dict]:
-    result = _api_get("/api/admin/health")
-    if result is None:
+    if DEMO_MODE:
         return MOCK_SYSTEM_HEALTH
-    return result
+    return _load("/api/admin/health")
 
 
 def get_municipal_stats() -> dict:
-    result = _api_get("/api/stats/municipal")
-    if result is None:
+    if DEMO_MODE:
         return MUNICIPAL_STATS
-    return result
+    return _load("/api/stats/municipal")
 
 
 def get_audit_log() -> list[dict]:
-    result = _api_get("/api/admin/audit-log")
-    if result is None:
+    if DEMO_MODE:
         return MOCK_AUDIT_LOG
-    return [_normalize_audit(e) for e in result]
+    return [_normalize_audit(e) for e in _load("/api/admin/audit-log")]
 
 
 def _normalize_audit(entry: dict) -> dict:
     actor = entry.get("actor_name") or "System"
     return {
         "time": _fmt_datetime(entry.get("created_at", "")),
-        "user": actor,
-        "action": entry.get("detail") or entry.get("action", ""),
+        "user": _safe(actor),
+        "action": _safe(entry.get("detail") or entry.get("action")),
         "type": entry.get("action", ""),
     }
 

@@ -32,15 +32,15 @@ def render() -> None:
                         background:rgba(107,39,55,0.08);border:1px solid rgba(107,39,55,0.2);
                         border-radius:9999px;padding:0.3em 1em;margin-bottom:1.5rem;
                         font-size:0.78rem;font-weight:600;color:#6B2737;letter-spacing:0.04em;">
-                ♻️ &nbsp; AI-Powered Civic Waste Management
+                ♻️ &nbsp; Closed-Loop Civic Waste Management
             </div>
             <h1 class="hero-title">
                 Smarter Waste<br>for <span>Cleaner Communities</span>
             </h1>
             <p class="hero-subtitle">
                 SwachhLoop AI closes the loop on civic waste management —
-                from citizen reporting through AI-assisted validation,
-                smart routing, and verified resolution.
+                from citizen reporting through staff validation,
+                assignment to a cleaner, and verified resolution.
             </p>
         </div>
         """,
@@ -88,9 +88,9 @@ def render() -> None:
     fc1, fc2, fc3, fc4 = st.columns(4)
 
     features = [
-        ("🤖", "AI Waste Detection", "Computer vision identifies waste type and urgency from photos — automatically."),
-        ("🗺️", "Smart Routing", "Optimized cleanup routes save time and fuel for sanitation workers."),
-        ("🔍", "Cleanup Verification", "Before/after image comparison confirms every cleanup is completed."),
+        ("📸", "Photo Reports", "Report waste with a photo and location, then follow it until it is cleaned."),
+        ("👷", "Clear Assignments", "Every report goes to a named cleaner with directions to the site."),
+        ("🔍", "Cleanup Verification", "Staff compare before and after photos before a report is closed."),
         ("💡", "Civic Awareness", "Multilingual awareness content helps communities adopt better waste habits."),
     ]
     for col, (icon, title, desc) in zip([fc1, fc2, fc3, fc4], features):
@@ -108,36 +108,6 @@ def render() -> None:
 
     st.markdown("<br>", unsafe_allow_html=True)
 
-    # ── Stats strip ───────────────────────────────────────────────────────
-    st.markdown(
-        """
-        <div class="glass-card" style="text-align:center;">
-            <div style="display:flex;justify-content:space-around;flex-wrap:wrap;gap:1.5rem;">
-                <div>
-                    <div style="font-family:'Outfit',sans-serif;font-size:2rem;font-weight:700;color:#6B2737;">128+</div>
-                    <div style="font-size:0.8rem;color:#5a5a7a;font-weight:500;">Complaints Resolved</div>
-                </div>
-                <div>
-                    <div style="font-family:'Outfit',sans-serif;font-size:2rem;font-weight:700;color:#2d6a4f;">8</div>
-                    <div style="font-size:0.8rem;color:#5a5a7a;font-weight:500;">Active Cleaners</div>
-                </div>
-                <div>
-                    <div style="font-family:'Outfit',sans-serif;font-size:2rem;font-weight:700;color:#1565c0;">18.4h</div>
-                    <div style="font-size:0.8rem;color:#5a5a7a;font-weight:500;">Avg. Resolution Time</div>
-                </div>
-                <div>
-                    <div style="font-family:'Outfit',sans-serif;font-size:2rem;font-weight:700;color:#6B2737;">7</div>
-                    <div style="font-size:0.8rem;color:#5a5a7a;font-weight:500;">Wards Covered</div>
-                </div>
-            </div>
-            <div class="text-muted" style="margin-top:0.75rem;">Phase 2 demo data · Real data in Phase 3</div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-    st.markdown("<br>", unsafe_allow_html=True)
-
     # ── Role cards ────────────────────────────────────────────────────────
     st.markdown('<div class="section-title" style="text-align:center;font-size:1.3rem;">Built for Every Stakeholder</div>', unsafe_allow_html=True)
     st.markdown("<br>", unsafe_allow_html=True)
@@ -145,9 +115,9 @@ def render() -> None:
     rc1, rc2, rc3, rc4 = st.columns(4)
     roles = [
         ("🏠", "Citizens", "Report waste issues instantly with photos. Track your complaints to resolution.", "citizen"),
-        ("🧹", "Cleaners", "Receive optimized task assignments and submit verified cleanup proof.", "cleaner"),
+        ("🧹", "Cleaners", "Receive cleaning tasks with directions and submit photo proof.", "cleaner"),
         ("🏛️", "Municipal Staff", "Oversee the full pipeline — validate, assign, monitor, and escalate.", "municipal_staff"),
-        ("⚙️", "Admins", "Manage users, monitor AI services, and keep the system running smoothly.", "admin"),
+        ("⚙️", "Admins", "Manage users, review the audit log, and keep the system running smoothly.", "admin"),
     ]
     for col, (icon, title, desc, role_key) in zip([rc1, rc2, rc3, rc4], roles):
         with col:
@@ -166,7 +136,7 @@ def render() -> None:
         <div style="text-align:center;padding:2rem 0;border-top:1px solid rgba(107,39,55,0.08);">
             <div style="font-family:'Outfit',sans-serif;font-size:1rem;font-weight:700;color:#6B2737;margin-bottom:0.4rem;">♻️ SwachhLoop AI</div>
             <div class="text-muted">An Autonomous Multi-Agent System for Closed-Loop Smart Civic Waste Management</div>
-            <div class="text-muted" style="margin-top:0.3rem;">Phase 2 · Frontend Prototype · Thrissur, Kerala</div>
+            <div class="text-muted" style="margin-top:0.3rem;">Kalady, Kerala</div>
         </div>
         """,
         unsafe_allow_html=True,

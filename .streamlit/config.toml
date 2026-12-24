@@ -1,0 +1,9 @@
+# The app's own styles are light-only; without this, dark-mode visitors get
+# white text on a light page.
+[theme]
+base = "light"
+primaryColor = "#6B2737"
+
+# Hide Streamlit's automatic list of files in frontend/pages.
+[client]
+showSidebarNavigation = false

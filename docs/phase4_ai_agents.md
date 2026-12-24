@@ -151,7 +151,7 @@ AI_PROVIDER=openai
 AI_MODEL_NAME=gpt-4o-mini
 OPENAI_API_KEY=your_openai_api_key_here
 ```
-If an API key is missing or an external API call fails, the system automatically falls back to local deterministic providers without crashing.
+> These settings select the provider classes, but the calls to Gemini and OpenAI are **not implemented yet**. With or without a key, results come from the local rules.
 
 ---
 

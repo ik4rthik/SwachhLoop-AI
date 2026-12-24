@@ -20,6 +20,7 @@ STATUS_MAP = {
     "ESCALATED":    ("badge-escalated",    "Escalated ⚠"),
     "PENDING":      ("badge-pending",      "Pending"),
     "IN_PROGRESS":  ("badge-in-progress",  "In Progress"),
+    "CANCELLED":    ("badge-submitted",    "Cancelled"),
     "COMPLETED":    ("badge-completed",    "Completed ✓"),
 }
 

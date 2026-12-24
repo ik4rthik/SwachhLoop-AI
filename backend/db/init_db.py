@@ -1,15 +1,15 @@
 """
 SwachhLoop AI — Database Initialization
 =========================================
-Creates all tables and seeds demo users for local development.
+Creates all tables, the first administrator, and (opt-in) demo users.
 
 Usage:
     python -m backend.db.init_db
 
-Or called automatically during FastAPI startup in development mode.
+Also called automatically during FastAPI startup.
 
-Seeded demo users match the Phase 2 mock credentials so the frontend
-demo quick-fill still works after Phase 3 backend integration.
+  SEED_DEMO_USERS=true            one demo account per role (local development)
+  BOOTSTRAP_ADMIN_EMAIL/PASSWORD  the first real administrator
 """
 
 import asyncio
@@ -18,6 +18,7 @@ import logging
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.core.config import settings
 from backend.db.session import engine, AsyncSessionLocal, Base
 from backend.models import (  # noqa: F401  — registers all tables with Base.metadata
     User, UserRole, Complaint, CleaningTask, Notification, AuditLog
@@ -27,41 +28,37 @@ logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
-# Demo seed data  (matches Phase 2 mock_data.py DEMO_USERS)
+# Demo seed data (all share settings.demo_user_password)
 # ---------------------------------------------------------------------------
 DEMO_USERS = [
     {
         "email": "citizen@swachhloop.ai",
-        "password": "demo123",
         "full_name": "Arjun Nair",
         "role": UserRole.CITIZEN,
         "phone": "+91 98765 43210",
-        "ward": "Ward 7 — Thrissur",
+        "ward": "Ward 7 — Kalady",
         "avatar_initials": "AN",
     },
     {
         "email": "cleaner@swachhloop.ai",
-        "password": "demo123",
         "full_name": "Rajan Pillai",
         "role": UserRole.CLEANER,
         "phone": "+91 87654 32109",
-        "ward": "Zone B — Thrissur",
+        "ward": "Zone B — Kalady",
         "employee_id": "CLN-042",
         "avatar_initials": "RP",
     },
     {
         "email": "staff@swachhloop.ai",
-        "password": "demo123",
         "full_name": "Priya Menon",
         "role": UserRole.MUNICIPAL_STAFF,
         "phone": "+91 76543 21098",
-        "department": "Waste Management — Thrissur Corporation",
+        "department": "Waste Management — Kalady Grama Panchayat",
         "employee_id": "STAFF-011",
         "avatar_initials": "PM",
     },
     {
         "email": "admin@swachhloop.ai",
-        "password": "demo123",
         "full_name": "Dr. Suresh Kumar",
         "role": UserRole.ADMIN,
         "phone": "+91 65432 10987",
@@ -70,6 +67,7 @@ DEMO_USERS = [
         "avatar_initials": "SK",
     },
 ]
+DEMO_USER_EMAILS = frozenset(u["email"] for u in DEMO_USERS)
 
 
 async def create_tables() -> None:
@@ -82,10 +80,10 @@ async def create_tables() -> None:
 async def seed_demo_users(db: AsyncSession) -> None:
     """
     Insert demo users if they do not already exist.
-    Uses the same credentials as Phase 2 mock_data.py.
+    Existing demo accounts are moved to the configured DEMO_USER_PASSWORD.
     """
     # Import here to avoid circular imports at module level
-    from backend.services.auth_service import hash_password
+    from backend.services.auth_service import hash_password, verify_password
 
     for user_data in DEMO_USERS:
         result = await db.execute(
@@ -93,11 +91,13 @@ async def seed_demo_users(db: AsyncSession) -> None:
         )
         existing = result.scalar_one_or_none()
         if existing is not None:
-            continue  # Already seeded
+            if not verify_password(settings.demo_user_password, existing.hashed_password):
+                existing.hashed_password = hash_password(settings.demo_user_password)
+            continue
 
         user = User(
             email=user_data["email"],
-            hashed_password=hash_password(user_data["password"]),
+            hashed_password=hash_password(settings.demo_user_password),
             full_name=user_data["full_name"],
             role=user_data["role"],
             phone=user_data.get("phone"),
@@ -114,15 +114,35 @@ async def seed_demo_users(db: AsyncSession) -> None:
     logger.info("Demo user seeding complete.")
 
 
+async def bootstrap_admin(db: AsyncSession) -> None:
+    """Create the first administrator from the environment, if configured."""
+    email, password = settings.bootstrap_admin_email, settings.bootstrap_admin_password
+    if not email or not password:
+        return
+
+    from backend.repositories.user_repo import create_user, get_user_by_email
+    from backend.services.auth_service import hash_password
+
+    if await get_user_by_email(db, email) is not None:
+        return
+    await create_user(
+        db=db,
+        email=email,
+        hashed_password=hash_password(password),
+        full_name="Administrator",
+        role=UserRole.ADMIN,
+    )
+    await db.commit()
+    logger.info("Bootstrap administrator created.")
+
+
 async def init_db() -> None:
-    """
-    Full database initialization:
-      1. Create all tables.
-      2. Seed demo users.
-    """
+    """Create tables, then the configured administrator and demo users."""
     await create_tables()
     async with AsyncSessionLocal() as db:
-        await seed_demo_users(db)
+        await bootstrap_admin(db)
+        if settings.seed_demo_users:
+            await seed_demo_users(db)
     logger.info("Database initialization complete.")
 
 

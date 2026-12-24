@@ -12,6 +12,8 @@ Tests:
 import pytest
 from httpx import AsyncClient
 
+from tests.helpers import make_photo
+
 pytestmark = pytest.mark.asyncio
 
 
@@ -25,7 +27,7 @@ async def _create_and_assign_complaint(
     """Helper: submit a complaint and assign it to a cleaner."""
     create = await client.post(
         "/api/complaints",
-        data={"title": title, "priority": "MEDIUM"},
+        data={"title": title, "priority": "MEDIUM", "location_label": "Kalady Junction"},
         headers={"Authorization": f"Bearer {citizen_token}"},
     )
     assert create.status_code == 201, create.text
@@ -149,7 +151,22 @@ class TestTaskAccess:
         c_resp = await client.get(f"/api/complaints/{complaint_id}", headers={"Authorization": f"Bearer {staff_token}"})
         assert c_resp.json()["status"] == "CLEANING"
 
-        # 2. Update to COMPLETED -> complaint should become VERIFICATION
+        # 2. Finishing needs an after-photo
+        blocked = await client.patch(
+            f"/api/tasks/{task_id}",
+            json={"status": "COMPLETED"},
+            headers={"Authorization": f"Bearer {cleaner_token}"},
+        )
+        assert blocked.status_code == 409
+
+        evidence = await client.post(
+            f"/api/tasks/{task_id}/evidence",
+            files={"image": ("after.jpg", make_photo(), "image/jpeg")},
+            headers={"Authorization": f"Bearer {cleaner_token}"},
+        )
+        assert evidence.status_code == 200
+
+        # 3. Update to COMPLETED -> complaint should become VERIFICATION
         resp2 = await client.patch(
             f"/api/tasks/{task_id}",
             json={"status": "COMPLETED"},
