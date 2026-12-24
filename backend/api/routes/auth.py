@@ -8,6 +8,7 @@ Endpoints:
 """
 
 import logging
+import math
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -25,6 +26,10 @@ from backend.services.auth_service import create_user_token, hash_password, veri
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
+
+
+def _limiter_key(request: Request, email: str) -> str:
+    return f"{request.client.host if request.client else '-'}|{email.lower()}"
 
 
 # ---------------------------------------------------------------------------
@@ -86,6 +91,9 @@ async def register(
         ip_address=request.client.host if request.client else None,
     )
 
+    # Wrong tries made before the account existed must not lock its owner out
+    login_limiter.reset(_limiter_key(request, body.email))
+
     logger.info(f"New user registered: id={user.id} ({role.value})")
     return UserResponse.model_validate(user)
 
@@ -116,12 +124,16 @@ async def login(
     )
 
     email = body.email.lower()
-    limiter_key = f"{request.client.host if request.client else '-'}|{email}"
+    limiter_key = _limiter_key(request, email)
     retry_after = login_limiter.retry_after(limiter_key)
     if retry_after:
+        minutes = math.ceil(retry_after / 60)
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail=f"Too many failed sign-in attempts. Try again in {retry_after} seconds.",
+            detail=(
+                "Too many failed sign-in attempts. "
+                f"Try again in {minutes} minute{'' if minutes == 1 else 's'}."
+            ),
             headers={"Retry-After": str(retry_after)},
         )
 
