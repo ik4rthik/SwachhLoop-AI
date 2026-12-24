@@ -1,7 +1,8 @@
 """
 SwachhLoop AI — Database Initialization
 =========================================
-Creates all tables, the first administrator, and (opt-in) demo users.
+Brings the tables up to date, then creates the first administrator and
+(opt-in) demo users.
 
 Usage:
     python -m backend.db.init_db
@@ -14,12 +15,15 @@ Also called automatically during FastAPI startup.
 
 import asyncio
 import logging
+from pathlib import Path
 
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import Connection, inspect, select, text
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from backend.core.config import settings
-from backend.db.session import engine, AsyncSessionLocal, Base
+from backend.db.session import engine, AsyncSessionLocal
 from backend.models import (  # noqa: F401  — registers all tables with Base.metadata
     User, UserRole, Complaint, CleaningTask, Notification, AuditLog
 )
@@ -70,11 +74,31 @@ DEMO_USERS = [
 DEMO_USER_EMAILS = frozenset(u["email"] for u in DEMO_USERS)
 
 
-async def create_tables() -> None:
-    """Drop-safe table creation. Does not drop existing tables."""
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-    logger.info("Database tables created (or already exist).")
+# The tables as they were before migrations existed
+FIRST_REVISION = "0001"
+_MIGRATION_LOCK_ID = 7_305_118_042
+
+
+def _migrate(connection: Connection) -> None:
+    if connection.dialect.name == "postgresql":
+        # During a deployment two servers can start together; the second one waits.
+        connection.execute(text("SELECT pg_advisory_xact_lock(:id)"), {"id": _MIGRATION_LOCK_ID})
+
+    config = Config()
+    config.set_main_option("script_location", str(Path(__file__).parent / "migrations"))
+    config.attributes["connection"] = connection
+
+    tables = inspect(connection).get_table_names()
+    if "users" in tables and "alembic_version" not in tables:
+        command.stamp(config, FIRST_REVISION)
+    command.upgrade(config, "head")
+
+
+async def migrate_database(target: AsyncEngine = engine) -> None:
+    """Create or update the tables. Existing data is kept."""
+    async with target.begin() as connection:
+        await connection.run_sync(_migrate)
+    logger.info("Database tables are up to date.")
 
 
 async def seed_demo_users(db: AsyncSession) -> None:
@@ -137,8 +161,8 @@ async def bootstrap_admin(db: AsyncSession) -> None:
 
 
 async def init_db() -> None:
-    """Create tables, then the configured administrator and demo users."""
-    await create_tables()
+    """Update the tables, then add the configured administrator and demo users."""
+    await migrate_database()
     async with AsyncSessionLocal() as db:
         await bootstrap_admin(db)
         if settings.seed_demo_users:

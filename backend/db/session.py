@@ -12,9 +12,11 @@ The driver is chosen automatically from DATABASE_URL:
   postgresql+asyncpg://user:pass@host/db  → production
 """
 
+from typing import Any
+
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
-from sqlalchemy import event
 
 from backend.core.config import settings
 
@@ -22,16 +24,31 @@ from backend.core.config import settings
 # ---------------------------------------------------------------------------
 # Async engine
 # ---------------------------------------------------------------------------
-# SQLite-specific connect_args (disable same-thread check for async use)
-connect_args = {}
-if settings.database_url.startswith("sqlite"):
-    connect_args = {"check_same_thread": False}
+def engine_options(database_url: str) -> dict[str, Any]:
+    """Arguments for create_async_engine() that suit the database in use."""
+    url = make_url(database_url)
+    options: dict[str, Any] = {"url": url, "pool_pre_ping": True}
+
+    if url.drivername.startswith("sqlite"):
+        options["connect_args"] = {"check_same_thread": False}
+    elif url.drivername == "postgresql+asyncpg":
+        # asyncpg calls this setting "ssl" and rejects the usual "sslmode".
+        ssl_mode = url.query.get("sslmode")
+        options["url"] = url.difference_update_query(["sslmode"])
+        if ssl_mode is None and (url.host or "").endswith((".supabase.com", ".supabase.co")):
+            ssl_mode = "require"
+        options["connect_args"] = {"timeout": 20}
+        if ssl_mode:
+            options["connect_args"]["ssl"] = ssl_mode
+        # Supabase's free session pooler allows about 15 connections in total;
+        # two instances overlap briefly while a new version is deployed.
+        options.update(pool_size=4, max_overflow=2, pool_recycle=300)
+    return options
+
 
 engine = create_async_engine(
-    settings.database_url,
+    **engine_options(settings.database_url),
     echo=settings.debug,       # Log SQL statements in debug mode
-    pool_pre_ping=True,        # Verify connections before use
-    connect_args=connect_args,
 )
 
 

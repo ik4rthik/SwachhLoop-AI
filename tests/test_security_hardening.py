@@ -12,6 +12,7 @@ from backend.models.user import User, UserRole
 from backend.repositories.user_repo import create_user
 from backend.services.auth_service import hash_password, verify_password
 from backend.services.login_limiter import LoginLimiter
+from backend.services.photo_links import sign_photo
 
 GOOD_KEY = "k" * 40
 
@@ -103,4 +104,4 @@ def test_login_limit_expires(monkeypatch):
 async def test_only_photos_are_served_from_uploads(client):
     page = Path(settings.upload_dir) / "old-upload.html"
     page.write_text("<script>alert(1)</script>")
-    assert (await client.get("/uploads/old-upload.html")).status_code == 404
+    assert (await client.get(sign_photo("/uploads/old-upload.html"))).status_code == 404

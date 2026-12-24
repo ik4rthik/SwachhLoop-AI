@@ -75,7 +75,7 @@ class TestReport:
     async def test_large_photo_is_reduced(self, client, citizen_token):
         saved = (await report(client, citizen_token, make_photo(size=(4000, 3000)))).json()
         stored = (await client.get(saved["image_url"])).content
-        assert Image.open(io.BytesIO(stored)).size == (2048, 1536)
+        assert Image.open(io.BytesIO(stored)).size == (1600, 1200)
 
     async def test_no_ai_result_is_claimed_without_a_model(self, client, citizen_token):
         saved = (await report(client, citizen_token, make_photo())).json()
