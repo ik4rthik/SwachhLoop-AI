@@ -7,6 +7,8 @@ Pydantic request/response models for the /api/complaints/* endpoints.
 from datetime import datetime
 from pydantic import BaseModel, Field
 
+from backend.schemas.photo import PhotoLink
+
 
 # ---------------------------------------------------------------------------
 # Requests
@@ -69,7 +71,7 @@ class ComplaintResponse(BaseModel):
     citizen: CitizenSummary | None = None
     title: str | None
     description: str | None
-    image_url: str | None
+    image_url: PhotoLink
     latitude: float | None
     longitude: float | None
     location_label: str | None
@@ -81,7 +83,7 @@ class ComplaintResponse(BaseModel):
     waste_confidence: float | None
     assigned_cleaner: str | None = None
     task_id: int | None = None
-    after_image_url: str | None = None
+    after_image_url: PhotoLink = None
     completed_at: datetime | None = None
     # What staff can do next, decided by services/complaint_workflow.py
     next_statuses: list[str] = Field(default_factory=list)

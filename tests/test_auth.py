@@ -124,7 +124,7 @@ class TestLogin:
     async def test_login_inactive_account(self, client: AsyncClient, db_session, citizen_user):
         """Deactivated user account cannot log in (returns 403)."""
         citizen_user.is_active = False
-        await db_session.flush()
+        await db_session.commit()
 
         resp = await client.post("/api/auth/login", json={
             "email": citizen_user.email,
@@ -189,7 +189,7 @@ class TestMe:
     async def test_me_inactive_user(self, client: AsyncClient, db_session, citizen_token, citizen_user):
         """Token for a user who was subsequently deactivated returns 403."""
         citizen_user.is_active = False
-        await db_session.flush()
+        await db_session.commit()
 
         resp = await client.get(
             "/api/auth/me",
