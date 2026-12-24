@@ -7,6 +7,9 @@ Uses an in-memory SQLite database so tests are:
   - Fast (no disk I/O)
   - Isolated (fresh DB per test session)
   - Independent of any real database
+
+To run them against a disposable PostgreSQL database instead (its tables are
+dropped after every test), set TEST_POSTGRES_URL=postgresql+asyncpg://...
 """
 
 import os
@@ -20,6 +23,8 @@ os.environ.update(
     SEED_DEMO_USERS="false",
     AI_PROVIDER="mock",
     DEMO_MODE="false",
+    DATABASE_URL="sqlite+aiosqlite:///:memory:",
+    STORAGE_BACKEND="local",
     UPLOAD_DIR=tempfile.mkdtemp(prefix="swachhloop-test-uploads-"),
 )
 
@@ -28,7 +33,7 @@ import pytest_asyncio
 from httpx import AsyncClient, ASGITransport
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-from sqlalchemy.pool import StaticPool
+from sqlalchemy.pool import NullPool, StaticPool
 
 from backend.db.session import Base, get_db
 from backend.main import app
@@ -36,16 +41,18 @@ from backend.models import User, UserRole  # noqa: F401 — registers models wit
 from backend.services.auth_service import hash_password
 
 # ---------------------------------------------------------------------------
-# In-memory SQLite engine for tests
+# Test database: in-memory SQLite unless TEST_POSTGRES_URL is set
 # ---------------------------------------------------------------------------
-TEST_DATABASE_URL = "sqlite+aiosqlite:///:memory:"
+TEST_POSTGRES_URL = os.environ.get("TEST_POSTGRES_URL")
 
-test_engine = create_async_engine(
-    TEST_DATABASE_URL,
-    echo=False,
-    connect_args={"check_same_thread": False},
-    poolclass=StaticPool,
-)
+if TEST_POSTGRES_URL:
+    test_engine = create_async_engine(TEST_POSTGRES_URL, poolclass=NullPool)
+else:
+    test_engine = create_async_engine(
+        "sqlite+aiosqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
 
 TestSessionLocal = async_sessionmaker(
     bind=test_engine,

@@ -77,6 +77,7 @@ class TestTaskAccess:
             role=UserRole.CLEANER,
             employee_id="CLN-B",
         )
+        await db_session.commit()
 
         login = await client.post("/api/auth/login", json={
             "email": "cleaner_b_iso@test.com",

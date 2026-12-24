@@ -18,6 +18,7 @@ email-validator>=2.0.0
 sqlalchemy==2.0.36
 asyncpg==0.30.0             # PostgreSQL async driver (production)
 aiosqlite==0.20.0           # SQLite async driver (local development)
+alembic==1.14.0           # Database migrations
 
 # --- Authentication (Phase 3) ---
 passlib[bcrypt]==1.7.4      # Secure password hashing

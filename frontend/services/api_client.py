@@ -72,12 +72,14 @@ class ApiError(Exception):
 
 
 def _error_message(response: httpx.Response) -> str:
-    if response.status_code in (502, 503, 504):
-        return "The server is starting up or unavailable. Please try again in a minute."
     try:
         detail = response.json().get("detail")
     except (ValueError, AttributeError):
         detail = None
+    if response.status_code == 503 and detail:
+        return str(detail)
+    if response.status_code in (502, 503, 504):
+        return "The server is starting up or unavailable. Please try again in a minute."
     if response.status_code >= 500 or not detail:
         return f"The server could not complete the request (error {response.status_code})."
     if isinstance(detail, list):  # FastAPI validation errors

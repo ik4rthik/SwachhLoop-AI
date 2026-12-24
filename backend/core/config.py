@@ -8,9 +8,12 @@ of every knob the application exposes.
 
 import logging
 import secrets
+from typing import Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import ArgumentError
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +37,7 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",        # silently ignore unknown env vars
+        hide_input_in_errors=True,  # keep passwords and keys out of the logs
     )
 
     # --- Application ---
@@ -52,7 +56,8 @@ class Settings(BaseSettings):
 
     # --- Database ---
     # For local development use SQLite:   sqlite+aiosqlite:///./swachhloop.db
-    # For production use PostgreSQL:      postgresql+asyncpg://user:pass@host:5432/db
+    # For production use PostgreSQL:      postgresql://user:pass@host:5432/db
+    # (for Supabase, the "Session pooler" connection string)
     database_url: str = Field(
         default="sqlite+aiosqlite:///./swachhloop.db"
     )
@@ -74,11 +79,14 @@ class Settings(BaseSettings):
     bootstrap_admin_email: str | None = Field(default=None)
     bootstrap_admin_password: str | None = Field(default=None)
 
-    # --- Storage (Phase 3+) ---
-    # local: store uploads on disk under uploads/
-    # s3:    store on AWS S3 (Phase 4+)
-    storage_backend: str = Field(default="local")
+    # --- Photo storage ---
+    # local:    files on this server's disk, under upload_dir
+    # supabase: a private Supabase Storage bucket
+    storage_backend: Literal["local", "supabase"] = Field(default="local")
     upload_dir: str = Field(default="uploads")
+    supabase_url: str | None = Field(default=None)
+    supabase_secret_key: str | None = Field(default=None)
+    supabase_bucket: str = Field(default="waste-photos")
 
     # --- Logging ---
     log_level: str = Field(default="INFO")
@@ -111,6 +119,40 @@ class Settings(BaseSettings):
     def is_production(self) -> bool:
         return self.app_env.strip().lower() == "production"
 
+    @property
+    def uses_sqlite(self) -> bool:
+        return self.database_url.startswith("sqlite")
+
+    @field_validator("storage_backend", mode="before")
+    @classmethod
+    def _clean_storage_backend(cls, value: object) -> object:
+        return value.strip().lower() if isinstance(value, str) else value
+
+    @field_validator("database_url")
+    @classmethod
+    def _use_async_driver(cls, value: str) -> str:
+        """Accept a connection string exactly as Supabase or Render shows it."""
+        try:
+            url = make_url(value.strip())
+        except (ArgumentError, ValueError) as err:
+            raise ValueError(
+                "DATABASE_URL is not a valid connection string. Replace the whole "
+                "[YOUR-...PASSWORD] part, and percent-encode special characters in the password."
+            ) from err
+        if (url.password or "").startswith("["):
+            raise ValueError(
+                "DATABASE_URL still has square brackets around the password. Replace the "
+                "whole [YOUR-...PASSWORD] part, brackets included."
+            )
+        if url.drivername in ("postgres", "postgresql"):
+            url = url.set(drivername="postgresql+asyncpg")
+        if (url.host or "").endswith(".pooler.supabase.com") and url.port == 6543:
+            raise ValueError(
+                "DATABASE_URL points to Supabase's transaction pooler (port 6543). "
+                "Use the Session pooler connection string (port 5432)."
+            )
+        return url.render_as_string(hide_password=False)
+
     @model_validator(mode="after")
     def _enforce_safe_secrets(self) -> "Settings":
         weak_key = (
@@ -133,6 +175,22 @@ class Settings(BaseSettings):
             logger.warning(
                 "SECRET_KEY is not set: using a temporary random key. "
                 "Everyone is signed out whenever the server restarts."
+            )
+        if self.storage_backend == "supabase":
+            if not self.supabase_url or not self.supabase_secret_key:
+                raise ValueError(
+                    "STORAGE_BACKEND=supabase needs SUPABASE_URL and SUPABASE_SECRET_KEY."
+                )
+            if not self.supabase_url.startswith("https://"):
+                raise ValueError("SUPABASE_URL must start with https://")
+            if self.supabase_secret_key.startswith("sb_publishable_"):
+                raise ValueError(
+                    "SUPABASE_SECRET_KEY holds the publishable key. Use the secret key (sb_secret_...)."
+                )
+        if self.is_production and (self.uses_sqlite or self.storage_backend == "local"):
+            logger.warning(
+                "Data is kept in files on this server and may be erased when it restarts. "
+                "Set DATABASE_URL to PostgreSQL and STORAGE_BACKEND=supabase."
             )
         if self.bootstrap_admin_password is not None and len(self.bootstrap_admin_password) < 8:
             raise ValueError("BOOTSTRAP_ADMIN_PASSWORD must be at least 8 characters.")

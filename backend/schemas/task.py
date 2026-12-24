@@ -7,6 +7,8 @@ Pydantic request/response models for the /api/tasks/* endpoints.
 from datetime import datetime
 from pydantic import BaseModel, Field
 
+from backend.schemas.photo import PhotoLink
+
 
 class TaskStatusUpdate(BaseModel):
     """PATCH /api/tasks/{id}"""
@@ -23,8 +25,8 @@ class TaskResponse(BaseModel):
     estimated_time: str | None
     distance: str | None
     notes: str | None
-    before_image_url: str | None
-    after_image_url: str | None
+    before_image_url: PhotoLink
+    after_image_url: PhotoLink
     assigned_at: datetime | None
     completed_at: datetime | None
     created_at: datetime

@@ -26,11 +26,11 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from fastapi.staticfiles import StaticFiles
 
 from backend.core.config import settings
 from backend.api.routes import health
-from backend.api.routes import auth, complaints, tasks, notifications, admin, stats
+from backend.api.routes import auth, complaints, tasks, notifications, admin, photos, stats
+from backend.services.storage_service import StorageError, storage
 
 # ---------------------------------------------------------------------------
 # Logging setup
@@ -59,10 +59,11 @@ async def lifespan(app: FastAPI):
     logger.info(f"  Docs        : http://{settings.backend_host}:{settings.backend_port}/docs")
     logger.info("=" * 60)
 
-    # Create tables, plus any configured administrator and demo users
+    # Update the tables, plus any configured administrator and demo users
     from backend.db.init_db import init_db
     await init_db()
     logger.info("Database ready.")
+    await storage.prepare()
 
     yield
 
@@ -135,6 +136,15 @@ async def custom_validation_exception_handler(request: Request, exc: RequestVali
 
 
 
+@app.exception_handler(StorageError)
+async def storage_exception_handler(request: Request, exc: StorageError) -> JSONResponse:
+    logger.error("Photo storage error: %s", exc)
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "Photo storage is not available right now. Please try again in a minute."},
+    )
+
+
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception) -> JSONResponse:
     logger.error(f"Unhandled exception: {exc}", exc_info=True)
@@ -143,27 +153,6 @@ async def global_exception_handler(request: Request, exc: Exception) -> JSONResp
         content={"detail": "An internal server error occurred. Please try again later."},
     )
 
-
-
-# ---------------------------------------------------------------------------
-# Static files — serve uploaded images
-# ---------------------------------------------------------------------------
-import os
-os.makedirs(settings.upload_dir, exist_ok=True)
-
-
-class PhotoFiles(StaticFiles):
-    """Serves stored photos only, never another file type left in the folder."""
-
-    async def get_response(self, path: str, scope):
-        if not path.lower().endswith((".jpg", ".jpeg", ".png", ".webp")):
-            raise StarletteHTTPException(status_code=404)
-        response = await super().get_response(path, scope)
-        response.headers["X-Content-Type-Options"] = "nosniff"
-        return response
-
-
-app.mount("/uploads", PhotoFiles(directory=settings.upload_dir), name="uploads")
 
 
 # ---------------------------------------------------------------------------
@@ -188,6 +177,7 @@ async def root() -> dict:
 
 # Phase 1 — health (kept at root level, no prefix change)
 app.include_router(health.router)
+app.include_router(photos.router, tags=["photos"])
 
 # Phase 3 — core backend routes under /api prefix
 app.include_router(auth.router,          prefix="/api/auth",          tags=["auth"])

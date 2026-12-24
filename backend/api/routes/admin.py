@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.api.dependencies import require_admin
+from backend.core.config import settings
 from backend.db.session import get_db
 from backend.models.user import User, UserRole
 from backend.repositories import audit_log_repo, user_repo
@@ -208,9 +209,15 @@ async def system_health(
     def feature(name: str, state: str, icon: str = "🟡") -> SystemHealthItem:
         return SystemHealthItem(service=name, status=state, latency="—", uptime="—", icon=icon)
 
+    if settings.storage_backend == "supabase":
+        storage_health = feature("Photo Storage", "Supabase (private)", "🟢")
+    else:
+        storage_health = feature("Photo Storage", "Local files")
+
     return [
         feature("Backend API", "Online", "🟢"),
         database,
+        storage_health,
         feature("Photo Analysis", "Model connected" if has_model else "No model connected", "🟢" if has_model else "🟡"),
         feature("Complaint Analysis", "Keyword rules"),
         feature("Knowledge Search", "Keyword search"),
