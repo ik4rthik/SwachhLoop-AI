@@ -1,0 +1,42 @@
+[
+  {
+    "id": "waste_img_01",
+    "description": "Standard landscape waste photo",
+    "size": [200, 150],
+    "color": [120, 80, 50],
+    "expected_detected": true,
+    "expected_category": "plastic"
+  },
+  {
+    "id": "waste_img_02",
+    "description": "Square organic waste photo",
+    "size": [150, 150],
+    "color": [60, 160, 60],
+    "expected_detected": true,
+    "expected_category": "organic"
+  },
+  {
+    "id": "waste_img_03",
+    "description": "Portrait dry litter photo",
+    "size": [100, 200],
+    "color": [180, 180, 180],
+    "expected_detected": true,
+    "expected_category": "organic"
+  },
+  {
+    "id": "waste_img_04",
+    "description": "Corrupted empty image",
+    "is_corrupt": true,
+    "size": [0, 0],
+    "expected_detected": false,
+    "expected_category": null
+  },
+  {
+    "id": "waste_img_05",
+    "description": "Sub-pixel tiny image (too small)",
+    "size": [2, 2],
+    "color": [255, 255, 255],
+    "expected_detected": false,
+    "expected_category": null
+  }
+]

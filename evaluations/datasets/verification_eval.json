@@ -1,0 +1,41 @@
+[
+  {
+    "id": "verify_case_01",
+    "name": "High change clean clearance",
+    "before_color": [30, 30, 30],
+    "after_color": [240, 240, 240],
+    "expected_status": "verified_clean",
+    "min_change_score": 0.60
+  },
+  {
+    "id": "verify_case_02",
+    "name": "Partial cleanup detected",
+    "before_color": [60, 60, 60],
+    "after_color": [140, 140, 140],
+    "expected_status": "partially_clean",
+    "min_change_score": 0.30
+  },
+  {
+    "id": "verify_case_03",
+    "name": "Identical images / no cleanup performed",
+    "before_color": [100, 100, 100],
+    "after_color": [100, 100, 100],
+    "expected_status": "failed",
+    "min_change_score": 0.0
+  },
+  {
+    "id": "verify_case_04",
+    "name": "Minimal change / insufficient difference",
+    "before_color": [100, 100, 100],
+    "after_color": [110, 110, 110],
+    "expected_status": "failed",
+    "min_change_score": 0.0
+  },
+  {
+    "id": "verify_case_05",
+    "name": "Empty or missing image input",
+    "is_empty": true,
+    "expected_status": "unverified",
+    "min_change_score": 0.0
+  }
+]

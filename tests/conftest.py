@@ -9,7 +9,20 @@ Uses an in-memory SQLite database so tests are:
   - Independent of any real database
 """
 
-import asyncio
+import os
+import tempfile
+
+# Set before the app is imported, so a developer's own .env and uploads folder
+# are neither used nor changed by the tests.
+os.environ.update(
+    APP_ENV="test",
+    SECRET_KEY="test-only-secret-key-that-is-long-enough",
+    SEED_DEMO_USERS="false",
+    AI_PROVIDER="mock",
+    DEMO_MODE="false",
+    UPLOAD_DIR=tempfile.mkdtemp(prefix="swachhloop-test-uploads-"),
+)
+
 import pytest
 import pytest_asyncio
 from httpx import AsyncClient, ASGITransport
@@ -80,6 +93,14 @@ async def override_get_db():
 
 
 app.dependency_overrides[get_db] = override_get_db
+
+
+@pytest.fixture(autouse=True)
+def reset_login_limiter():
+    from backend.services.login_limiter import login_limiter
+    login_limiter.clear()
+    yield
+    login_limiter.clear()
 
 
 # ---------------------------------------------------------------------------

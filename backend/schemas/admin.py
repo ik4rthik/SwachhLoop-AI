@@ -79,6 +79,6 @@ class MunicipalStats(BaseModel):
     verification: int
     resolved: int
     escalated: int
-    avg_resolution_hours: float
+    avg_resolution_hours: float | None  # None until a complaint is resolved
     cleaners_available: int
     cleaners_on_task: int

@@ -21,7 +21,8 @@ from backend.repositories import task_repo, user_repo
 from backend.schemas.auth import UserResponse
 from backend.schemas.task import TaskResponse, TaskStatusUpdate
 from backend.services.audit_service import ACTION_UPDATE_TASK_STATUS, ACTION_UPLOAD_EVIDENCE, log_event
-from backend.services.storage_service import save_upload
+from backend.services import complaint_workflow as workflow
+from backend.services.image_service import store_photo
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -39,13 +40,14 @@ def _task_to_response(task) -> TaskResponse:
         estimated_time=task.estimated_time,
         distance=task.distance,
         notes=task.notes,
-        before_image_url=task.before_image_url,
+        before_image_url=task.before_image_url or (c.image_url if c else None),
         after_image_url=task.after_image_url,
         assigned_at=task.assigned_at,
         completed_at=task.completed_at,
         created_at=task.created_at,
         updated_at=task.updated_at,
         complaint_title=c.title if c else None,
+        complaint_description=c.description if c else None,
         complaint_location=c.location_label if c else None,
         complaint_latitude=c.latitude if c else None,
         complaint_longitude=c.longitude if c else None,
@@ -180,8 +182,12 @@ async def update_task(
     except ValueError:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=f"Invalid status: {body.status!r}. Use PENDING, IN_PROGRESS, COMPLETED, or CANCELLED.",
+            detail=f"Invalid status: {body.status!r}. Use IN_PROGRESS or COMPLETED.",
         )
+
+    error = workflow.task_change_error(task, new_status)
+    if error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=error)
 
     task = await task_repo.update_task_status(db, task_id, new_status, actor_id=current_user.id)
 
@@ -224,7 +230,7 @@ async def upload_evidence(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> TaskResponse:
-    """Cleaner uploads the after-cleanup photo for a completed task."""
+    """Upload the after-cleanup photo. Required before a task can be completed."""
     if current_user.role == UserRole.CITIZEN:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -238,14 +244,13 @@ async def upload_evidence(
     if current_user.role == UserRole.CLEANER and task.assigned_to != current_user.id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied.")
 
-    file_bytes = await image.read()
-    if len(file_bytes) > 10 * 1024 * 1024:
+    if task.status != TaskStatus.IN_PROGRESS:
         raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail="Image must be smaller than 10 MB.",
+            status_code=status.HTTP_409_CONFLICT,
+            detail="After-photos can be added only while the task is in progress.",
         )
 
-    url = await save_upload(file_bytes, image.filename or "evidence.jpg", image.content_type or "image/jpeg")
+    url, _ = await store_photo(image)
     task = await task_repo.update_task_after_image(db, task_id, url)
 
     await log_event(

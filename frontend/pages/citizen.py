@@ -14,8 +14,10 @@ Sub-pages:
     profile         — User profile
 """
 
-import streamlit as st
 import datetime
+import html
+
+import streamlit as st
 
 from frontend.components import (
     render_topbar, stat_card, complaint_card,
@@ -25,8 +27,12 @@ from frontend.components import (
 from frontend.components.cards import ai_assessment_card
 from frontend.services.api_client import (
     get_complaints, get_complaint_by_id, submit_complaint,
-    get_notifications, get_map_markers, get_awareness_content,
+    get_notifications, get_map_markers, get_awareness_content, show_photo,
+    KERALA_TIME,
 )
+from frontend.services.location import parse_coordinates
+
+NOT_SURE = "Not sure"
 
 
 def render() -> None:
@@ -134,33 +140,6 @@ def _render_dashboard(user: dict) -> None:
             unsafe_allow_html=True,
         )
 
-    st.markdown("<br>", unsafe_allow_html=True)
-
-    # Impact section
-    st.markdown(
-        f"""
-        <div class="glass-card" style="background:linear-gradient(135deg,rgba(107,39,55,0.05) 0%,rgba(45,106,79,0.05) 100%);">
-            <div class="section-title" style="margin-top:0;">🌱 Your Environmental Impact</div>
-            <div style="display:flex;gap:2rem;flex-wrap:wrap;">
-                <div style="text-align:center;">
-                    <div style="font-family:'Outfit',sans-serif;font-size:1.8rem;font-weight:700;color:#6B2737;">{resolved}</div>
-                    <div style="font-size:0.75rem;color:#5a5a7a;font-weight:500;">Cleanups Triggered</div>
-                </div>
-                <div style="text-align:center;">
-                    <div style="font-family:'Outfit',sans-serif;font-size:1.8rem;font-weight:700;color:#2d6a4f;">{resolved * 12}</div>
-                    <div style="font-size:0.75rem;color:#5a5a7a;font-weight:500;">kg Waste Removed (est.)</div>
-                </div>
-                <div style="text-align:center;">
-                    <div style="font-family:'Outfit',sans-serif;font-size:1.8rem;font-weight:700;color:#1565c0;">{total}</div>
-                    <div style="font-size:0.75rem;color:#5a5a7a;font-weight:500;">Reports Submitted</div>
-                </div>
-            </div>
-            <div class="text-muted" style="margin-top:0.5rem;">Estimated values · Phase 3 will track real impact data</div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
 
 # ---------------------------------------------------------------------------
 # Report Waste
@@ -198,9 +177,11 @@ def _render_report_waste(user: dict) -> None:
                         <span style="color:var(--text-muted);font-weight:500;">Status</span>
                         <span>{status_badge_html('SUBMITTED')}</span>
                         <span style="color:var(--text-muted);font-weight:500;">Location</span>
-                        <span>{st.session_state.get('report_location','—')}</span>
+                        <span>{html.escape(st.session_state.get('report_location','—'))}</span>
+                        <span style="color:var(--text-muted);font-weight:500;">Photo</span>
+                        <span>{'Attached' if result.get('photo_saved') else 'None'}</span>
                         <span style="color:var(--text-muted);font-weight:500;">Reported</span>
-                        <span>{datetime.datetime.now().strftime('%b %d, %Y %I:%M %p')}</span>
+                        <span>{datetime.datetime.now(KERALA_TIME).strftime('%b %d, %Y %I:%M %p')}</span>
                     </div>
                 </div>
                 """,
@@ -213,9 +194,9 @@ def _render_report_waste(user: dict) -> None:
                     <div class="section-title" style="margin-top:0;color:#2d6a4f;">⏭ What happens next?</div>
                     <ol style="font-size:0.83rem;color:#5a5a7a;padding-left:1.2rem;line-height:2;">
                         <li>Municipal staff validates your report</li>
-                        <li>AI assesses waste type &amp; priority</li>
                         <li>A cleaner is assigned to the task</li>
-                        <li>Cleanup is performed &amp; verified</li>
+                        <li>The site is cleaned and photographed</li>
+                        <li>Staff check the cleanup photo</li>
                         <li>You receive a resolution notification</li>
                     </ol>
                 </div>
@@ -257,36 +238,29 @@ def _render_report_waste(user: dict) -> None:
             "📷 Upload Waste Photo (optional)",
             type=["jpg", "jpeg", "png", "webp"],
             key="report_image",
-            help="A photo helps AI detect waste type and urgency more accurately.",
+            help="A photo helps staff and the cleaner see the problem.",
         )
 
         if uploaded_file:
             st.image(uploaded_file, caption="Preview — this photo will be attached to your report", use_container_width=True)
-            st.markdown(
-                '<div class="text-muted" style="font-size:0.78rem;">📌 Phase 3: AI waste detection will analyse this image automatically.</div>',
-                unsafe_allow_html=True,
-            )
 
         location = st.text_input(
             "📍 Location / Address *",
-            placeholder="e.g. Near Gandhi Park Gate, Ward 7, Thrissur",
+            placeholder="e.g. Near Kalady Junction bus stop, Ward 7",
             key="report_location_input",
         )
 
-        use_current = st.checkbox(
-            "📡 Use my current location",
-            key="use_current_location",
-            help="Phase 3: Will use device GPS automatically.",
+        coordinates = st.text_input(
+            "🧭 GPS coordinates (optional)",
+            placeholder="e.g. 10.1667, 76.4333",
+            key="report_coordinates_input",
+            help="In Google Maps, press and hold on the spot and copy the two numbers. This places your report on the map.",
         )
-        if use_current:
-            st.info("📍 Current location: Thrissur, Ward 7 (demo coordinates — real GPS in Phase 3)", icon="📡")
-            if not location:
-                location = "Thrissur, Ward 7 (GPS)"
 
         waste_type = st.selectbox(
             "🗑️ Waste Type",
             options=[
-                "Not Sure (AI will classify)",
+                NOT_SURE,
                 "Mixed Municipal Waste",
                 "Plastic Waste",
                 "Organic / Food Waste",
@@ -317,20 +291,27 @@ def _render_report_waste(user: dict) -> None:
                 st.rerun()
 
         if submitted:
-            if not location or not description:
+            coords, coords_error = parse_coordinates(coordinates)
+            if not location.strip() or not description.strip():
                 st.error("Please fill in Location and Description before submitting.")
+            elif coords_error:
+                st.error(coords_error)
             else:
-                result = submit_complaint({
-                    "citizen_id": user.get("id"),
-                    "location": location,
-                    "description": description,
-                    "waste_type": waste_type,
-                    "image": uploaded_file is not None,
-                })
-                st.session_state["report_success"] = True
-                st.session_state["report_result"] = result
-                st.session_state["report_location"] = location
-                st.rerun()
+                with st.spinner("Submitting your report…"):
+                    result = submit_complaint(
+                        description=description.strip(),
+                        location_label=location.strip(),
+                        waste_type=None if waste_type == NOT_SURE else waste_type,
+                        latitude=coords[0] if coords else None,
+                        longitude=coords[1] if coords else None,
+                        photo=uploaded_file,
+                    )
+                if result["success"]:
+                    st.session_state["report_success"] = True
+                    st.session_state["report_result"] = result
+                    st.session_state["report_location"] = location.strip()
+                    st.rerun()
+                st.error(f"Your report was not submitted. {result['message']}")
 
     with hint_col:
         st.markdown(
@@ -344,15 +325,6 @@ def _render_report_waste(user: dict) -> None:
                     <li>Describe quantity (small, medium, large pile)</li>
                     <li>Note if waste is blocking roads or drains</li>
                 </ul>
-            </div>
-
-            <div class="glass-card" style="margin-top:0.75rem;background:rgba(107,39,55,0.04);padding:1rem;">
-                <div style="font-size:0.78rem;font-weight:600;color:#6B2737;margin-bottom:0.3rem;">🤖 AI Processing</div>
-                <div class="text-muted">
-                    In <strong>Phase 3</strong>, your photo will be automatically
-                    analysed by AI to detect waste type, estimate quantity,
-                    and assign a priority score — instantly.
-                </div>
             </div>
             """,
             unsafe_allow_html=True,
@@ -375,7 +347,7 @@ def _render_my_complaints(user: dict) -> None:
     # Filter bar
     status_filter = st.selectbox(
         "Filter by status",
-        options=["All", "SUBMITTED", "VALIDATED", "ASSIGNED", "CLEANING", "VERIFICATION", "RESOLVED"],
+        options=["All", "SUBMITTED", "VALIDATED", "ASSIGNED", "CLEANING", "VERIFICATION", "RESOLVED", "ESCALATED"],
         key="my_complaints_filter",
         label_visibility="collapsed",
     )
@@ -458,8 +430,6 @@ def _render_complaint_detail(complaint_id: str) -> None:
                 <div style="display:grid;grid-template-columns:auto 1fr;gap:0.4rem 1rem;font-size:0.83rem;">
                     <span style="color:var(--text-muted);">Waste Type</span>
                     <span style="font-weight:500;">{complaint.get('waste_type','—')}</span>
-                    <span style="color:var(--text-muted);">AI Confidence</span>
-                    <span style="font-weight:500;">{complaint.get('ai_confidence','—')}%  <span class="text-muted">(Demo · Phase 3 is real AI)</span></span>
                     <span style="color:var(--text-muted);">Assigned To</span>
                     <span style="font-weight:500;">{complaint.get('assigned_cleaner') or 'Not yet assigned'}</span>
                 </div>
@@ -468,7 +438,8 @@ def _render_complaint_detail(complaint_id: str) -> None:
             unsafe_allow_html=True,
         )
 
-        # Resolved: before/after
+        show_photo(complaint.get("image_url"), "Reported photo")
+
         if complaint["status"] == "RESOLVED":
             st.markdown(
                 f"""
@@ -478,24 +449,13 @@ def _render_complaint_detail(complaint_id: str) -> None:
                         <div style="font-weight:700;color:#2d6a4f;font-family:'Outfit',sans-serif;">Cleanup Verified</div>
                     </div>
                     <div style="font-size:0.83rem;color:#5a5a7a;">
-                        Resolved on: <strong>{complaint.get('resolved_at','—')}</strong><br>
-                        Resolution time: <strong>{complaint.get('resolution_time','—')}</strong>
-                    </div>
-                    <hr class="styled">
-                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;text-align:center;margin-top:0.5rem;">
-                        <div>
-                            <div style="font-size:0.7rem;color:#5a5a7a;font-weight:600;text-transform:uppercase;letter-spacing:0.06em;margin-bottom:0.3rem;">BEFORE</div>
-                            <div style="background:rgba(198,40,40,0.08);border:1px dashed rgba(198,40,40,0.3);border-radius:8px;padding:2rem 0.5rem;color:var(--text-muted);font-size:0.75rem;">Before image<br>(Phase 3)</div>
-                        </div>
-                        <div>
-                            <div style="font-size:0.7rem;color:#5a5a7a;font-weight:600;text-transform:uppercase;letter-spacing:0.06em;margin-bottom:0.3rem;">AFTER</div>
-                            <div style="background:rgba(45,106,79,0.08);border:1px dashed rgba(45,106,79,0.3);border-radius:8px;padding:2rem 0.5rem;color:var(--text-muted);font-size:0.75rem;">After image<br>(Phase 3)</div>
-                        </div>
+                        Cleaned on: <strong>{complaint.get('completed_at','—')}</strong>. Checked by municipal staff.
                     </div>
                 </div>
                 """,
                 unsafe_allow_html=True,
             )
+            show_photo(complaint.get("after_image_url"), "After cleanup")
 
     with right:
         # Status Timeline
@@ -529,7 +489,7 @@ def _render_nearby_issues() -> None:
     render_map(markers, height=350, title="Waste Hotspot Map", show_legend=True)
 
     st.markdown("<br>", unsafe_allow_html=True)
-    st.markdown('<div class="section-title">Active Issues Near You</div>', unsafe_allow_html=True)
+    st.markdown('<div class="section-title">Your Active Reports</div>', unsafe_allow_html=True)
 
     all_complaints = get_complaints()
     active = [c for c in all_complaints if c["status"] != "RESOLVED"]
@@ -594,11 +554,6 @@ def _render_awareness() -> None:
             for point in item["content"]:
                 st.markdown(f"- {point}")
 
-    st.markdown(
-        '<div class="text-muted" style="margin-top:1rem;">Phase 3: RAG-powered personalized awareness content will be generated based on local waste patterns.</div>',
-        unsafe_allow_html=True,
-    )
-
 
 # ---------------------------------------------------------------------------
 # Profile
@@ -610,6 +565,9 @@ def _render_profile(user: dict) -> None:
         '<p class="page-subtitle">Your account details and settings.</p>',
         unsafe_allow_html=True,
     )
+
+    complaints = get_complaints(citizen_id=user.get("id"))
+    resolved = sum(1 for c in complaints if c["status"] == "RESOLVED")
 
     c1, c2 = st.columns([1, 1.5])
     with c1:
@@ -635,12 +593,10 @@ def _render_profile(user: dict) -> None:
                     <span style="color:var(--text-muted);">Email</span><span>{user.get('email','—')}</span>
                     <span style="color:var(--text-muted);">Phone</span><span>{user.get('phone','—')}</span>
                     <span style="color:var(--text-muted);">Ward</span><span>{user.get('ward','—')}</span>
-                    <span style="color:var(--text-muted);">Total Reports</span><span style="font-weight:600;color:var(--brand);">{user.get('total_reports',0)}</span>
-                    <span style="color:var(--text-muted);">Resolved</span><span style="font-weight:600;color:#2d6a4f;">{user.get('resolved',0)}</span>
+                    <span style="color:var(--text-muted);">Total Reports</span><span style="font-weight:600;color:var(--brand);">{len(complaints)}</span>
+                    <span style="color:var(--text-muted);">Resolved</span><span style="font-weight:600;color:#2d6a4f;">{resolved}</span>
                 </div>
             </div>
             """,
             unsafe_allow_html=True,
         )
-        st.button("✏️ Edit Profile (Phase 3)", disabled=True, use_container_width=True)
-        st.button("🔑 Change Password (Phase 3)", disabled=True, use_container_width=True)

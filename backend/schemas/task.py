@@ -32,6 +32,7 @@ class TaskResponse(BaseModel):
 
     # Embedded complaint info for display
     complaint_title: str | None = None
+    complaint_description: str | None = None
     complaint_location: str | None = None
     complaint_latitude: float | None = None
     complaint_longitude: float | None = None
