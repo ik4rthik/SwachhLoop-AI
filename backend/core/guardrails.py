@@ -223,7 +223,7 @@ def validate_image_bytes(image_bytes: bytes, max_bytes: int | None = None) -> Gu
             flags=["VALID_IMAGE"],
         )
 
-    except (UnidentifiedImageError, OSError, ValueError) as err:
+    except (UnidentifiedImageError, OSError, ValueError, SyntaxError, Image.DecompressionBombError) as err:
         return GuardrailValidationResult(
             is_valid=False,
             warning_or_error=f"Corrupted or invalid image data: {str(err)}",

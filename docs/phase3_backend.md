@@ -40,7 +40,7 @@ pytest tests/ -v
 ```
 
 ### Demo credentials
-All demo accounts use password: `demo123`
+Demo accounts exist only when `SEED_DEMO_USERS=true`. Their local password is `demo123`; production refuses to start with it.
 
 | Role | Email |
 |------|-------|
@@ -220,7 +220,7 @@ The `frontend/services/api_client.py` has been fully updated:
 - JWT token stored in `st.session_state["access_token"]`
 - All calls include `Authorization: Bearer {token}` header
 - 401 responses clear session and redirect to login
-- If backend is unreachable, falls back to mock data gracefully
+- If the backend is unreachable, pages show the error. Sample data appears only with `DEMO_MODE=true`
 - API responses normalized to Phase 2 data format (no page changes needed)
 
 ---

@@ -6,8 +6,17 @@ Using pydantic-settings ensures type safety and clear documentation
 of every knob the application exposes.
 """
 
+import logging
+import secrets
+
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from pydantic import Field
+
+logger = logging.getLogger(__name__)
+
+# Published in this repository, so it must never protect a real deployment.
+PUBLIC_DEMO_PASSWORD = "demo123"
+MIN_SECRET_KEY_LENGTH = 32
 
 
 class Settings(BaseSettings):
@@ -31,7 +40,7 @@ class Settings(BaseSettings):
     app_name: str = Field(default="SwachhLoop AI")
     app_version: str = Field(default="0.3.0")
     app_env: str = Field(default="development")  # development | staging | production
-    debug: bool = Field(default=True)
+    debug: bool = Field(default=False)
 
     # --- Backend Server ---
     backend_host: str = Field(default="0.0.0.0")
@@ -50,9 +59,20 @@ class Settings(BaseSettings):
 
     # --- Security (Phase 3) ---
     # Generate with: python -c "import secrets; print(secrets.token_hex(32))"
-    secret_key: str = Field(default="CHANGE_ME_generate_a_secure_random_key_32_chars")
+    # Left unset, a random key is generated per process (production refuses to start).
+    secret_key: str = Field(default="")
     algorithm: str = Field(default="HS256")
     access_token_expire_minutes: int = Field(default=60)
+    login_max_failures: int = Field(default=8)
+    login_failure_window_seconds: int = Field(default=300)
+
+    # --- Accounts ---
+    # Demo accounts (one per role, including admin) are opt-in.
+    seed_demo_users: bool = Field(default=False)
+    demo_user_password: str = Field(default=PUBLIC_DEMO_PASSWORD)
+    # Creates the first administrator when both are set and no such account exists.
+    bootstrap_admin_email: str | None = Field(default=None)
+    bootstrap_admin_password: str | None = Field(default=None)
 
     # --- Storage (Phase 3+) ---
     # local: store uploads on disk under uploads/
@@ -86,6 +106,37 @@ class Settings(BaseSettings):
     sanitize_logs_pii: bool = Field(default=True)
     workflow_recursion_limit: int = Field(default=25)
     workflow_max_steps: int = Field(default=15)
+
+    @property
+    def is_production(self) -> bool:
+        return self.app_env.strip().lower() == "production"
+
+    @model_validator(mode="after")
+    def _enforce_safe_secrets(self) -> "Settings":
+        weak_key = (
+            self.secret_key.startswith("CHANGE_ME")
+            or len(self.secret_key) < MIN_SECRET_KEY_LENGTH
+        )
+        if self.is_production:
+            if weak_key:
+                raise ValueError(
+                    "SECRET_KEY must be set to a private random value of at least "
+                    f"{MIN_SECRET_KEY_LENGTH} characters when APP_ENV=production."
+                )
+            if self.seed_demo_users and self.demo_user_password == PUBLIC_DEMO_PASSWORD:
+                raise ValueError(
+                    "SEED_DEMO_USERS=true in production needs a private DEMO_USER_PASSWORD: "
+                    "the default password is public and one demo account is an admin."
+                )
+        elif weak_key:
+            self.secret_key = secrets.token_hex(32)
+            logger.warning(
+                "SECRET_KEY is not set: using a temporary random key. "
+                "Everyone is signed out whenever the server restarts."
+            )
+        if self.bootstrap_admin_password is not None and len(self.bootstrap_admin_password) < 8:
+            raise ValueError("BOOTSTRAP_ADMIN_PASSWORD must be at least 8 characters.")
+        return self
 
 
 # ---------------------------------------------------------------------------

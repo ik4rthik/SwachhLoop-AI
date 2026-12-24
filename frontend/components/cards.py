@@ -156,11 +156,12 @@ def task_card(task: dict) -> bool:
 
 def ai_assessment_card(
     waste_type: str,
-    confidence: int,
+    confidence: int | None,
     priority: str,
     reason: str,
 ) -> None:
-    """Render the AI assessment summary block."""
+    """Render the assessment block. Without a confidence, no AI model was involved."""
+    label = "AI Assessment" if confidence is not None else "Initial Assessment"
     priority_color = {
         "CRITICAL": "#c62828",
         "HIGH": "#e65100",
@@ -172,9 +173,8 @@ def ai_assessment_card(
         textwrap.dedent(f"""
         <div class="ai-badge" style="margin-bottom:1rem;">
             <div style="display:flex;align-items:center;gap:0.5rem;margin-bottom:0.75rem;">
-                <span style="font-size:1.1rem;">🤖</span>
-                <span class="ai-badge-label">AI Assessment</span>
-                <span style="font-size:0.68rem;color:#9090a8;margin-left:auto;">Demo values · Phase 3 will use real AI</span>
+                <span style="font-size:1.1rem;">🔎</span>
+                <span class="ai-badge-label">{label}</span>
             </div>
             <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:1rem;">
                 <div>
@@ -183,7 +183,7 @@ def ai_assessment_card(
                 </div>
                 <div>
                     <div class="ai-badge-label">Confidence</div>
-                    <div class="ai-badge-value">{confidence}%</div>
+                    <div class="ai-badge-value">{f"{confidence}%" if confidence is not None else "—"}</div>
                 </div>
                 <div>
                     <div class="ai-badge-label">Priority</div>

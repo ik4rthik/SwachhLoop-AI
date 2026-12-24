@@ -19,6 +19,7 @@ async def create_task(
     assigned_to: int | None = None,
     assigned_by: int | None = None,
     notes: str | None = None,
+    before_image_url: str | None = None,
 ) -> CleaningTask:
     task = CleaningTask(
         complaint_id=complaint_id,
@@ -26,6 +27,7 @@ async def create_task(
         assigned_by=assigned_by,
         status=TaskStatus.PENDING,
         notes=notes,
+        before_image_url=before_image_url,
         assigned_at=datetime.now(timezone.utc) if assigned_to else None,
     )
     db.add(task)
@@ -78,6 +80,29 @@ async def update_task_status(
     await db.flush()
     await db.refresh(task)
     return task
+
+
+async def reopen_task(db: AsyncSession, task: CleaningTask) -> None:
+    """Send finished work back to the same cleaner, discarding the old proof."""
+    task.status = TaskStatus.IN_PROGRESS
+    task.after_image_url = None
+    task.completed_at = None
+    await db.flush()
+    await db.refresh(task)
+
+
+async def reassign_task(
+    db: AsyncSession, task: CleaningTask, cleaner_id: int, assigned_by: int
+) -> None:
+    """Give the task to a cleaner as fresh work."""
+    task.assigned_to = cleaner_id
+    task.assigned_by = assigned_by
+    task.assigned_at = datetime.now(timezone.utc)
+    task.status = TaskStatus.PENDING
+    task.after_image_url = None
+    task.completed_at = None
+    await db.flush()
+    await db.refresh(task)
 
 
 async def update_task_after_image(

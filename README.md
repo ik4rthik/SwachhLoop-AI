@@ -32,6 +32,7 @@ SwachhLoop AI is a civic waste-management platform designed to close the loop fr
 - [Development Workflow](#development-workflow)
 - [Development Phases](#development-phases)
 - [Project Principle](#project-principle)
+- [Deployment Settings](#deployment-settings)
 - [Repository Workflow](#repository-workflow)
 
 ---
@@ -85,14 +86,23 @@ See [`docs/architecture.md`](docs/architecture.md) for the full architecture dia
 
 ## AI Components
 
-> Phase 4 — AI service implementation and multi-agent orchestration are the current focus. Check [Issue #4](https://github.com/ik4rthik/SwachhLoop-AI/issues/4) for the active scope.
+**No trained AI model is connected yet.** What runs today:
 
-- Open-source YOLO-family computer vision for waste detection/classification
-- LangGraph multi-agent orchestration
-- Self-Corrective RAG for knowledge-intensive decisions and awareness generation
-- OpenStreetMap with NetworkX / OR-Tools for deterministic route optimization
-- Image change detection for cleanup verification
-- Cross-cutting guardrails and evaluation
+| Feature | Current implementation |
+|---------|------------------------|
+| Complaint analysis | English keyword rules; suggests a waste type and urgency on new reports |
+| Photo waste detection | Placeholder based on image shape; its output is **not** stored or shown |
+| Cleanup verification | Staff compare the before and after photos. The API's pixel-difference score is experimental |
+| Knowledge search | Keyword search over `data/knowledge_base.json` |
+| Route optimization | Nearest neighbour over straight-line distance, API only |
+| LangGraph workflows | Wrap the services above; reachable through `/api/ai/workflow/run` |
+
+The Gemini and OpenAI settings select classes that do not call those providers yet.
+The scores from `evaluations/` use synthetic, plain-colour images. They check the
+code's behaviour and are **not** a measure of real-world accuracy.
+
+Planned: a vision model for detection and verification, an LLM for multilingual
+complaints, and road-based routing.
 
 ---
 
@@ -104,9 +114,8 @@ See [`docs/architecture.md`](docs/architecture.md) for the full architecture dia
 | Backend API | FastAPI + Uvicorn |
 | Data validation | Pydantic v2 |
 | Configuration | pydantic-settings + python-dotenv |
-| Database | PostgreSQL + SQLAlchemy (async) |
-| AI (Phase 3+) | LangGraph, YOLO, Gemini/OpenAI, ChromaDB |
-| Route optimization (Phase 4+) | NetworkX / OR-Tools, OpenStreetMap, Folium |
+| Database | SQLite (default) or PostgreSQL, SQLAlchemy (async) |
+| Workflows | LangGraph |
 | Development | Python 3.11+, ruff, pytest |
 
 ---
@@ -184,9 +193,7 @@ pip install -r requirements-dev.txt
 # Copy the template
 cp .env.example .env
 
-# Open .env and fill in your values.
-# At minimum for Phase 1, the defaults work as-is.
-# DATABASE_URL only needs to be correct when Phase 2 DB features are used.
+# The defaults work for local development, including one demo account per role.
 ```
 
 Key variables in `.env`:
@@ -194,11 +201,14 @@ Key variables in `.env`:
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `APP_ENV` | `development` | Environment name |
-| `DEBUG` | `true` | Enable debug logging and auto-reload |
+| `DEBUG` | `false` | Log SQL statements, including their values |
 | `BACKEND_PORT` | `8000` | FastAPI server port |
 | `FRONTEND_PORT` | `8501` | Streamlit port |
 | `DATABASE_URL` | (see `.env.example`) | PostgreSQL connection string |
-| `SECRET_KEY` | `CHANGE_ME_...` | **Must be changed before any deployment** |
+| `SECRET_KEY` | (blank) | Signs logins. Blank uses a temporary key; **production refuses to start without one** |
+| `SEED_DEMO_USERS` | `true` in `.env.example`, otherwise off | Create demo accounts (password `demo123`) |
+| `BOOTSTRAP_ADMIN_EMAIL` / `BOOTSTRAP_ADMIN_PASSWORD` | (blank) | Create the first real administrator |
+| `DEMO_MODE` | `false` | Frontend only: show sample data without a backend; nothing is saved |
 
 ### Running the Backend
 
@@ -264,7 +274,7 @@ pytest --asyncio-mode=auto
 | **Phase 2** | ✅ Complete | Unified frontend — design system, auth UI, role dashboards, complaint forms, mock layer |
 | **Phase 3** | ✅ Complete | Backend, Authentication, Database & API Integration (RBAC, SQLite/PostgreSQL, 56 tests) |
 | **Phase 4** | ✅ Complete | AI Services & LangGraph Multi-Agent Workflows (Kalady domain, CV, NLP, Routing, RAG, 93 tests) |
-| **Phase 5** | ✅ Complete | Evaluation Framework, AI Guardrails, RAG Grounding & Hardening (154 tests, offline runner) |
+| **Phase 5** | ✅ Complete | Evaluation Framework, AI Guardrails, RAG Grounding & Hardening (offline runner) |
 
 ### Phase 1 Deliverables ✅
 - Project structure and clean service boundaries
@@ -321,6 +331,41 @@ pytest --asyncio-mode=auto
 ## Project Principle
 
 SwachhLoop AI is not just a complaint-reporting application. Its objective is a **closed-loop civic workflow** where reported waste is processed, assigned, collected, verified and resolved with accountability.
+
+---
+
+## Complaint Lifecycle
+
+`SUBMITTED → VALIDATED → ASSIGNED → CLEANING → VERIFICATION → RESOLVED`
+
+The rules live in `backend/services/complaint_workflow.py`; the API rejects any other
+change with `409`.
+
+- A report needs a description and a place (address or GPS). The photo is optional.
+- A cleaner must start the task and upload an after-photo before finishing it.
+- Only staff can resolve a complaint, and only after that photo exists. They can also
+  send it back, which discards the photo and asks the cleaner for a new one.
+- Photos are decoded and saved again as JPEG, which removes hidden data such as GPS.
+  They are public to anyone who has their long random link.
+
+---
+
+## Deployment Settings
+
+The backend and frontend are two services (on Render, two Web Services).
+
+| Service | Variable | Value |
+|---------|----------|-------|
+| Backend | `APP_ENV` | `production` |
+| Backend | `SECRET_KEY` | output of `python -c "import secrets; print(secrets.token_hex(32))"` |
+| Backend | `DATABASE_URL` | `postgresql+asyncpg://...` (SQLite files are lost when a free instance restarts) |
+| Backend | `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_PASSWORD` | your administrator |
+| Frontend | `APP_ENV` | `production` |
+| Frontend | `API_BASE_URL` | the backend's public URL |
+
+Photos are stored in `UPLOAD_DIR` on the server's disk, so they are also lost on restart
+unless that folder is on a persistent disk. Cloud storage is not implemented yet.
+Login limits are counted in memory, so run a single backend worker.
 
 ---
 

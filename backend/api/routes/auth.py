@@ -13,11 +13,14 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.api.dependencies import get_current_user
+from backend.core.config import PUBLIC_DEMO_PASSWORD, settings
+from backend.db.init_db import DEMO_USER_EMAILS
 from backend.db.session import get_db
 from backend.models.user import User, UserRole
 from backend.repositories import user_repo
 from backend.schemas.auth import LoginRequest, MeResponse, RegisterRequest, TokenResponse, UserResponse
 from backend.services.audit_service import ACTION_LOGIN, ACTION_REGISTER, log_event
+from backend.services.login_limiter import login_limiter
 from backend.services.auth_service import create_user_token, hash_password, verify_password
 
 logger = logging.getLogger(__name__)
@@ -83,7 +86,7 @@ async def register(
         ip_address=request.client.host if request.client else None,
     )
 
-    logger.info(f"New user registered: {user.email} ({role.value})")
+    logger.info(f"New user registered: id={user.id} ({role.value})")
     return UserResponse.model_validate(user)
 
 
@@ -112,9 +115,33 @@ async def login(
         headers={"WWW-Authenticate": "Bearer"},
     )
 
-    user = await user_repo.get_user_by_email(db, body.email)
-    if user is None or not verify_password(body.password, user.hashed_password):
+    email = body.email.lower()
+    limiter_key = f"{request.client.host if request.client else '-'}|{email}"
+    retry_after = login_limiter.retry_after(limiter_key)
+    if retry_after:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Too many failed sign-in attempts. Try again in {retry_after} seconds.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
+    # Databases created by older versions still hold demo accounts whose password
+    # is public. They stay unusable unless demo accounts are switched on.
+    public_demo_login = (
+        not settings.seed_demo_users
+        and email in DEMO_USER_EMAILS
+        and body.password == PUBLIC_DEMO_PASSWORD
+    )
+
+    user = await user_repo.get_user_by_email(db, email)
+    if (
+        user is None
+        or public_demo_login
+        or not verify_password(body.password, user.hashed_password)
+    ):
+        login_limiter.record_failure(limiter_key)
         raise auth_error
+    login_limiter.reset(limiter_key)
 
     if not user.is_active:
         raise HTTPException(
@@ -134,7 +161,7 @@ async def login(
         ip_address=request.client.host if request.client else None,
     )
 
-    logger.info(f"User logged in: {user.email} ({user.role.value})")
+    logger.info(f"User logged in: id={user.id} ({user.role.value})")
     return TokenResponse(
         access_token=token,
         token_type="bearer",

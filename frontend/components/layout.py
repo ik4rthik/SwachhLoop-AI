@@ -78,7 +78,7 @@ def render_sidebar(role: str, user: dict) -> str:
     # User greeting
     avatar = user.get('avatar_initials', '?')
     name = user.get('name', 'User')
-    subtitle = user.get('ward', user.get('department', ''))
+    subtitle = next((user[k] for k in ('ward', 'department') if user.get(k) not in (None, '', '—')), '')
     st.sidebar.markdown(
         f'<div style="display:flex;align-items:center;gap:0.6rem;padding:0.6rem 0;margin-bottom:0.5rem;">'
         f'<div class="avatar">{avatar}</div>'
@@ -120,7 +120,7 @@ def render_sidebar(role: str, user: dict) -> str:
         st.rerun()
 
     st.sidebar.markdown(
-        '<div class="text-muted" style="margin-top:1rem;font-size:0.7rem;">SwachhLoop AI v0.2.0 · Phase 2</div>',
+        '<div class="text-muted" style="margin-top:1rem;font-size:0.7rem;">SwachhLoop AI</div>',
         unsafe_allow_html=True,
     )
 
@@ -133,7 +133,9 @@ def render_sidebar(role: str, user: dict) -> str:
 
 def render_topbar(user: dict, role: str, page_title: str = "") -> None:
     """Render a glass top bar with brand, page title, and user info."""
-    unread = _count_unread(role)
+    from frontend.services.api_client import DEMO_MODE, count_unread
+
+    unread = count_unread(role)
     notif_badge = (
         f'<span class="badge priority-critical" style="font-size:0.65rem;padding:0.15em 0.5em;">{unread}</span>'
         if unread > 0
@@ -163,9 +165,8 @@ def render_topbar(user: dict, role: str, page_title: str = "") -> None:
 
     st.markdown(html, unsafe_allow_html=True)
 
-
-def _count_unread(role: str) -> int:
-    """Count unread notifications for the top bar badge."""
-    from frontend.services.api_client import get_notifications
-    notifs = get_notifications(role)
-    return sum(1 for n in notifs if not n.get("read", True))
+    if DEMO_MODE:
+        st.warning("Demo mode: everything shown here is sample data, and nothing you do is saved.")
+    message = st.session_state.pop("flash", None)
+    if message:
+        st.success(message)

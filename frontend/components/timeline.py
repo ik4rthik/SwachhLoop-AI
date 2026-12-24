@@ -72,4 +72,6 @@ def render_timeline(steps: list[dict]) -> None:
         """)
 
     html_parts.append("</div>")
-    st.markdown("".join(html_parts), unsafe_allow_html=True)
+    # Without indentation and blank lines, or Markdown would show the HTML as code
+    lines = (line.strip() for line in "".join(html_parts).splitlines())
+    st.markdown("\n".join(line for line in lines if line), unsafe_allow_html=True)

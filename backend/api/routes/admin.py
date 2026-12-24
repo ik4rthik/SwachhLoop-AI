@@ -8,6 +8,8 @@ Endpoints (admin-only):
     GET    /api/admin/health        — system component health
 """
 
+import time
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -183,25 +185,34 @@ async def system_health(
     current_user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> list[SystemHealthItem]:
-    """
-    Returns real status for DB; stubs for AI/RAG/Route components.
-    Phase 4+ will populate the AI service statuses.
-    """
-    # Test DB connectivity
-    db_status = "Online"
-    db_latency = "—"
+    """Measured database status, and which AI features run a real model."""
+    from sqlalchemy import text
+
+    from backend.services.waste_detector import get_waste_detector
+
+    started = time.perf_counter()
     try:
-        from sqlalchemy import text
         await db.execute(text("SELECT 1"))
-        db_status = "Online"
-        db_latency = "<5ms"
+        database = SystemHealthItem(
+            service="Database",
+            status="Online",
+            latency=f"{(time.perf_counter() - started) * 1000:.1f} ms",
+            uptime="—",
+            icon="🟢",
+        )
     except Exception:  # pragma: no cover
-        db_status = "Error"
+        database = SystemHealthItem(service="Database", status="Error", latency="—", uptime="—", icon="🔴")
+
+    has_model = get_waste_detector().uses_trained_model
+
+    def feature(name: str, state: str, icon: str = "🟡") -> SystemHealthItem:
+        return SystemHealthItem(service=name, status=state, latency="—", uptime="—", icon=icon)
 
     return [
-        SystemHealthItem(service="Backend API", status="Online", latency="<5ms", uptime="—", icon="🟢"),
-        SystemHealthItem(service="Database", status=db_status, latency=db_latency, uptime="—", icon="🟢" if db_status == "Online" else "🔴"),
-        SystemHealthItem(service="AI Services", status="Stub (Phase 4)", latency="—", uptime="—", icon="🟡"),
-        SystemHealthItem(service="RAG Pipeline", status="Stub (Phase 4)", latency="—", uptime="—", icon="🟡"),
-        SystemHealthItem(service="Route Optimizer", status="Stub (Phase 4)", latency="—", uptime="—", icon="🟡"),
+        feature("Backend API", "Online", "🟢"),
+        database,
+        feature("Photo Analysis", "Model connected" if has_model else "No model connected", "🟢" if has_model else "🟡"),
+        feature("Complaint Analysis", "Keyword rules"),
+        feature("Knowledge Search", "Keyword search"),
+        feature("Route Optimizer", "Straight-line estimate"),
     ]

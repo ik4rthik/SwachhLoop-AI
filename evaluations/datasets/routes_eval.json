@@ -1,0 +1,50 @@
+[
+  {
+    "id": "route_case_01",
+    "name": "Standard Kalady 3-stop loop",
+    "locations": [
+      {"id": "stop_1", "latitude": 10.1667, "longitude": 76.4333, "label": "Kalady Town Center"},
+      {"id": "stop_2", "latitude": 10.1800, "longitude": 76.4250, "label": "Mattoor"},
+      {"id": "stop_3", "latitude": 10.1620, "longitude": 76.4450, "label": "Piraroor"}
+    ],
+    "expected_stop_count": 3,
+    "max_allowed_distance_km": 20.0,
+    "max_allowed_duration_min": 60.0
+  },
+  {
+    "id": "route_case_02",
+    "name": "Extended 5-stop ward collection",
+    "locations": [
+      {"id": "loc_a", "latitude": 10.1650, "longitude": 76.4310, "label": "Temple Road"},
+      {"id": "loc_b", "latitude": 10.1720, "longitude": 76.4380, "label": "Sree Sankaracharya Univ"},
+      {"id": "loc_c", "latitude": 10.1580, "longitude": 76.4290, "label": "Manickamangalam"},
+      {"id": "loc_d", "latitude": 10.1820, "longitude": 76.4210, "label": "MC Road North"},
+      {"id": "loc_e", "latitude": 10.1690, "longitude": 76.4420, "label": "Private Bus Stand"}
+    ],
+    "expected_stop_count": 5,
+    "max_allowed_distance_km": 30.0,
+    "max_allowed_duration_min": 90.0
+  },
+  {
+    "id": "route_case_03",
+    "name": "Single stop route",
+    "locations": [
+      {"id": "single_stop", "latitude": 10.1680, "longitude": 76.4350, "label": "Panchayat Office"}
+    ],
+    "expected_stop_count": 1,
+    "max_allowed_distance_km": 5.0,
+    "max_allowed_duration_min": 20.0
+  },
+  {
+    "id": "route_case_04",
+    "name": "Duplicate coordinate stops handling",
+    "locations": [
+      {"id": "dup_1", "latitude": 10.1667, "longitude": 76.4333, "label": "Point A"},
+      {"id": "dup_2", "latitude": 10.1667, "longitude": 76.4333, "label": "Point A Copy"},
+      {"id": "other_stop", "latitude": 10.1800, "longitude": 76.4250, "label": "Mattoor"}
+    ],
+    "expected_stop_count": 3,
+    "max_allowed_distance_km": 15.0,
+    "max_allowed_duration_min": 45.0
+  }
+]

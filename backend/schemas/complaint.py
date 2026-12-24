@@ -81,6 +81,11 @@ class ComplaintResponse(BaseModel):
     waste_confidence: float | None
     assigned_cleaner: str | None = None
     task_id: int | None = None
+    after_image_url: str | None = None
+    completed_at: datetime | None = None
+    # What staff can do next, decided by services/complaint_workflow.py
+    next_statuses: list[str] = Field(default_factory=list)
+    can_assign: bool = False
 
     model_config = {"from_attributes": True}
 

@@ -14,7 +14,6 @@ Sub-pages:
 """
 
 import streamlit as st
-import datetime
 
 from frontend.components import (
     render_topbar, stat_card, task_card,
@@ -22,9 +21,10 @@ from frontend.components import (
     status_badge_html, priority_badge_html,
 )
 from frontend.services.api_client import (
-    get_tasks, get_task_by_id, update_task_status,
-    get_notifications, get_map_markers,
+    get_tasks, get_task_by_id, start_task, finish_task,
+    get_notifications, show_photo,
 )
+from frontend.services.location import directions_url
 
 
 def render() -> None:
@@ -71,8 +71,8 @@ def _render_dashboard(user: dict) -> None:
         st.markdown(
             f"""
             <div class="glass-card" style="padding:1.25rem 1.5rem;margin-bottom:1.25rem;">
-                <div class="page-title">Good morning, {name} 👷</div>
-                <div class="page-subtitle">You have <strong>{len(today_tasks)}</strong> tasks assigned today.</div>
+                <div class="page-title">Hello, {name} 👷</div>
+                <div class="page-subtitle">You have <strong>{len(today_tasks)}</strong> open tasks.</div>
             </div>
             """,
             unsafe_allow_html=True,
@@ -85,7 +85,7 @@ def _render_dashboard(user: dict) -> None:
 
     # KPIs
     c1, c2, c3, c4 = st.columns(4)
-    with c1: stat_card("Tasks Today", len(today_tasks), "📋", "brand")
+    with c1: stat_card("Open Tasks", len(today_tasks), "📋", "brand")
     with c2: stat_card("Critical", len(critical), "🔴", "critical")
     with c3: stat_card("High Priority", len(high), "🟠", "warning")
     with c4: stat_card("Completed", len(completed), "✅", "success")
@@ -95,7 +95,7 @@ def _render_dashboard(user: dict) -> None:
     left, right = st.columns([1.2, 1])
 
     with left:
-        st.markdown('<div class="section-title">📋 Today\'s Priority Tasks</div>', unsafe_allow_html=True)
+        st.markdown('<div class="section-title">📋 Priority Tasks</div>', unsafe_allow_html=True)
         if not today_tasks:
             st.markdown(
                 '<div class="glass-card" style="text-align:center;padding:2rem;color:var(--text-muted);">🎉 No pending tasks! Great job.</div>',
@@ -122,31 +122,7 @@ def _render_dashboard(user: dict) -> None:
                     "type": t["priority"],
                     "label": t["title"],
                 })
-        render_map(task_markers or get_map_markers(), height=240, show_legend=True)
-
-        # Cleaner stats
-        st.markdown(
-            f"""
-            <div class="glass-card" style="margin-top:0.75rem;padding:1rem;">
-                <div class="section-title" style="margin-top:0;font-size:0.9rem;">📊 My Stats</div>
-                <div style="display:flex;gap:1.5rem;flex-wrap:wrap;">
-                    <div style="text-align:center;">
-                        <div style="font-family:'Outfit',sans-serif;font-size:1.4rem;font-weight:700;color:#6B2737;">{user.get('tasks_completed',0)}</div>
-                        <div class="text-muted">Total Completed</div>
-                    </div>
-                    <div style="text-align:center;">
-                        <div style="font-family:'Outfit',sans-serif;font-size:1.4rem;font-weight:700;color:#2d6a4f;">98%</div>
-                        <div class="text-muted">Verification Rate</div>
-                    </div>
-                    <div style="text-align:center;">
-                        <div style="font-family:'Outfit',sans-serif;font-size:1.4rem;font-weight:700;color:#1565c0;">22 min</div>
-                        <div class="text-muted">Avg Task Time</div>
-                    </div>
-                </div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
+        render_map(task_markers, height=240, show_legend=True)
 
 
 # ---------------------------------------------------------------------------
@@ -204,15 +180,11 @@ def _render_task_detail(task_id: str) -> None:
 
     if st.button("← Back to Tasks", key="back_from_task"):
         del st.session_state["selected_task"]
-        if "task_state" in st.session_state:
-            del st.session_state["task_state"]
-        if "task_upload" in st.session_state:
-            del st.session_state["task_upload"]
         st.rerun()
 
     st.markdown("<br>", unsafe_allow_html=True)
 
-    task_state = st.session_state.get("task_state", task.get("status", "PENDING"))
+    task_state = task["status"]
 
     # Header
     priority_color = {"CRITICAL": "#c62828", "HIGH": "#e65100", "MEDIUM": "#f57f17", "LOW": "#2d6a4f"}.get(task["priority"], "#9090a8")
@@ -259,12 +231,13 @@ def _render_task_detail(task_id: str) -> None:
         if task_state == "PENDING":
             col_nav, col_start = st.columns(2)
             with col_nav:
-                if st.button("🗺️ Navigate", use_container_width=True):
-                    st.info("Navigation opens your maps app. (Phase 3: real GPS routing)", icon="🗺️")
+                st.link_button("🗺️ Navigate", directions_url(task), use_container_width=True)
             with col_start:
                 if st.button("▶️ Start Cleaning", type="primary", use_container_width=True):
-                    st.session_state["task_state"] = "IN_PROGRESS"
-                    st.rerun()
+                    result = start_task(task_id)
+                    if result["success"]:
+                        st.rerun()
+                    st.error(f"The task was not started. {result['message']}")
 
         elif task_state == "IN_PROGRESS":
             st.markdown(
@@ -280,18 +253,20 @@ def _render_task_detail(task_id: str) -> None:
 
             uploaded = st.file_uploader(
                 "📷 Upload After Photo",
-                type=["jpg", "jpeg", "png"],
-                key="after_photo",
-                help="This photo will be compared with the before image for AI verification.",
+                type=["jpg", "jpeg", "png", "webp"],
+                key=f"after_photo_{task_id}",
+                help="Municipal staff compare this with the reported photo.",
             )
             if uploaded:
                 st.image(uploaded, caption="After cleanup photo — preview", use_container_width=True)
 
             if st.button("📤 Submit for Verification", type="primary", use_container_width=True):
                 if uploaded:
-                    st.session_state["task_state"] = "COMPLETED"
-                    update_task_status(task_id, "COMPLETED")
-                    st.rerun()
+                    with st.spinner("Uploading your photo…"):
+                        result = finish_task(task_id, uploaded)
+                    if result["success"]:
+                        st.rerun()
+                    st.error(f"The cleanup was not submitted. {result['message']}")
                 else:
                     st.warning("Please upload an after photo before submitting.")
 
@@ -302,18 +277,16 @@ def _render_task_detail(task_id: str) -> None:
                     <div class="success-icon">🎉</div>
                     <div class="success-title">Task Submitted for Verification!</div>
                     <div style="color:#5a5a7a;font-size:0.85rem;margin-top:0.3rem;">
-                        Municipal staff will verify the cleanup. You'll be notified once it's confirmed.
+                        Municipal staff will check your photo. You'll be notified if more work is needed.
                     </div>
                 </div>
                 """,
                 unsafe_allow_html=True,
             )
-            st.markdown(
-                '<div class="text-muted" style="margin-top:0.5rem;">Phase 3: AI will automatically compare before/after images for instant verification.</div>',
-                unsafe_allow_html=True,
-            )
+            show_photo(task.get("after_image_url"), "Your after-photo")
 
     with right:
+        show_photo(task.get("image_url"), "Reported photo")
         if task.get("lat"):
             render_map(
                 [{"lat": task["lat"], "lon": task["lon"], "type": task["priority"], "label": task["location"]}],
@@ -344,11 +317,6 @@ def _render_map_view() -> None:
                 "label": f"{t['id']}: {t['title']}",
             })
     render_map(markers, height=400, show_legend=True)
-    st.markdown(
-        '<div class="text-muted">Phase 4: Interactive map with optimized route display using OR-Tools.</div>',
-        unsafe_allow_html=True,
-    )
-
 
 # ---------------------------------------------------------------------------
 # Task History
@@ -400,6 +368,8 @@ def _render_profile(user: dict) -> None:
         unsafe_allow_html=True,
     )
 
+    completed = sum(1 for t in get_tasks() if t["status"] == "COMPLETED")
+
     c1, c2 = st.columns([1, 1.5])
     with c1:
         st.markdown(
@@ -424,7 +394,7 @@ def _render_profile(user: dict) -> None:
                     <span style="color:var(--text-muted);">Phone</span><span>{user.get('phone','—')}</span>
                     <span style="color:var(--text-muted);">Member since</span><span>{user.get('joined','—')}</span>
                     <span style="color:var(--text-muted);">Tasks Completed</span>
-                    <span style="font-weight:700;color:#2d6a4f;">{user.get('tasks_completed',0)}</span>
+                    <span style="font-weight:700;color:#2d6a4f;">{completed}</span>
                 </div>
             </div>
             """,
