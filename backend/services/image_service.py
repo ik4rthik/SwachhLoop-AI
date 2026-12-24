@@ -19,7 +19,7 @@ from backend.core.guardrails import validate_image_bytes
 from backend.services.storage_service import save_upload
 
 ALLOWED_FORMATS = {"JPEG", "PNG", "WEBP"}
-MAX_STORED_DIMENSION = 2048
+MAX_STORED_DIMENSION = 1600
 
 
 class InvalidImageError(ValueError):
@@ -38,14 +38,14 @@ def normalise_image(data: bytes) -> bytes:
             image = ImageOps.exif_transpose(source).convert("RGB")
         image.thumbnail((MAX_STORED_DIMENSION, MAX_STORED_DIMENSION))
         output = io.BytesIO()
-        image.save(output, format="JPEG", quality=88)
+        image.save(output, format="JPEG", quality=82)
     except (OSError, ValueError, SyntaxError) as err:
         raise InvalidImageError("The photo is damaged and could not be read.") from err
     return output.getvalue()
 
 
 async def store_photo(upload: UploadFile) -> tuple[str, bytes]:
-    """Validate and store an uploaded photo. Returns its URL and clean bytes."""
+    """Validate and store an uploaded photo. Returns its reference and clean bytes."""
     limit = settings.max_image_upload_bytes
     data = await upload.read(limit + 1)
     if len(data) > limit:
@@ -59,4 +59,4 @@ async def store_photo(upload: UploadFile) -> tuple[str, bytes]:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(err)
         ) from err
-    return await save_upload(clean, "photo.jpg", "image/jpeg"), clean
+    return await save_upload(clean, ".jpg", "image/jpeg"), clean

@@ -346,7 +346,7 @@ change with `409`.
 - Only staff can resolve a complaint, and only after that photo exists. They can also
   send it back, which discards the photo and asks the cleaner for a new one.
 - Photos are decoded and saved again as JPEG, which removes hidden data such as GPS.
-  They are public to anyone who has their long random link.
+  The API gives out signed links that stop working within an hour.
 
 ---
 
@@ -358,13 +358,18 @@ The backend and frontend are two services (on Render, two Web Services).
 |---------|----------|-------|
 | Backend | `APP_ENV` | `production` |
 | Backend | `SECRET_KEY` | output of `python -c "import secrets; print(secrets.token_hex(32))"` |
-| Backend | `DATABASE_URL` | `postgresql+asyncpg://...` (SQLite files are lost when a free instance restarts) |
+| Backend | `DATABASE_URL` | Supabase's *Session pooler* connection string |
+| Backend | `STORAGE_BACKEND` | `supabase` |
+| Backend | `SUPABASE_URL`, `SUPABASE_SECRET_KEY` | your project's URL and secret key |
 | Backend | `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_PASSWORD` | your administrator |
 | Frontend | `APP_ENV` | `production` |
 | Frontend | `API_BASE_URL` | the backend's public URL |
 
-Photos are stored in `UPLOAD_DIR` on the server's disk, so they are also lost on restart
-unless that folder is on a persistent disk. Cloud storage is not implemented yet.
+[`docs/supabase_setup.md`](docs/supabase_setup.md) explains the Supabase values step by step.
+Without them the backend keeps its data and photos in local files, which a free Render
+instance erases when it restarts. Database tables are created and updated automatically
+when the backend starts.
+
 Login limits are counted in memory, so run a single backend worker.
 
 ---
