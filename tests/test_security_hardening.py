@@ -76,6 +76,19 @@ async def test_repeated_wrong_passwords_are_blocked(client, citizen_user):
     assert (await attempt("someone.else@example.com", "wrong")).status_code == 401
 
 
+async def test_new_account_is_not_blocked_by_earlier_wrong_tries(client):
+    login = {"email": "New.Person@example.com", "password": "right-password"}
+    for _ in range(settings.login_max_failures):
+        await client.post("/api/auth/login", json={**login, "password": "wrong"})
+    blocked = await client.post("/api/auth/login", json=login)
+    assert blocked.status_code == 429
+    assert blocked.json()["detail"] == "Too many failed sign-in attempts. Try again in 5 minutes."
+
+    created = await client.post("/api/auth/register", json={**login, "full_name": "New Person"})
+    assert created.status_code == 201, created.text
+    assert (await client.post("/api/auth/login", json=login)).status_code == 200
+
+
 def test_login_limit_expires(monkeypatch):
     now = [1000.0]
     monkeypatch.setattr("backend.services.login_limiter.time.monotonic", lambda: now[0])
