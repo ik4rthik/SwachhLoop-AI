@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — LangGraph Multi-Agent State Definitions
+SwachhLoop SI — LangGraph Multi-Agent State Definitions
 ======================================================
 Defines typed, immutable schemas for the shared multi-agent state
 used across the hierarchical orchestrator and specialized subgraphs.

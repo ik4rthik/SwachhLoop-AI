@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Notifications Routes
+SwachhLoop SI — Notifications Routes
 ========================================
 Endpoints:
     GET   /api/notifications         — current user's notifications

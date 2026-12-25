@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Complaint Schemas
+SwachhLoop SI — Complaint Schemas
 ===================================
 Pydantic request/response models for the /api/complaints/* endpoints.
 """
@@ -8,6 +8,7 @@ from datetime import datetime
 from pydantic import BaseModel, Field
 
 from backend.schemas.photo import PhotoLink
+from backend.services.authorities import AuthorityContact
 
 
 # ---------------------------------------------------------------------------
@@ -64,6 +65,19 @@ class CitizenSummary(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class RecheckResponse(BaseModel):
+    """What the citizen found after an approved cleanup."""
+    still_there: bool
+    note: str | None
+    image_url: PhotoLink
+    extra_image_url: PhotoLink
+    after_image_url: PhotoLink  # the photo staff had approved
+    approved_at: datetime | None
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
 class ComplaintResponse(BaseModel):
     """Full complaint detail response."""
     id: int
@@ -71,7 +85,8 @@ class ComplaintResponse(BaseModel):
     citizen: CitizenSummary | None = None
     title: str | None
     description: str | None
-    image_url: PhotoLink
+    image_url: PhotoLink  # taken with the live camera
+    extra_image_url: PhotoLink = None  # added from the device
     latitude: float | None
     longitude: float | None
     location_label: str | None
@@ -84,7 +99,20 @@ class ComplaintResponse(BaseModel):
     assigned_cleaner: str | None = None
     task_id: int | None = None
     after_image_url: PhotoLink = None
+    after_extra_image_url: PhotoLink = None
     completed_at: datetime | None = None
+    # Deadline and recheck, decided by services/follow_up.py
+    due_at: datetime | None = None
+    is_overdue: bool = False
+    escalated_at: datetime | None = None
+    missed_deadlines: int = 0
+    reopened_count: int = 0
+    resolved_at: datetime | None = None
+    citizen_confirmed_at: datetime | None = None
+    can_recheck: bool = False
+    recheck_until: datetime | None = None
+    rechecks: list[RecheckResponse] = Field(default_factory=list)
+    higher_authorities: list[AuthorityContact] = Field(default_factory=list)  # only while overdue
     # What staff can do next, decided by services/complaint_workflow.py
     next_statuses: list[str] = Field(default_factory=list)
     can_assign: bool = False

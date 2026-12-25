@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — User ORM Model
+SwachhLoop SI — User ORM Model
 ================================
 SQLAlchemy model for the users table.
 """

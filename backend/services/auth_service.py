@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Authentication Service
+SwachhLoop SI — Authentication Service
 =========================================
 Handles:
   - Secure password hashing and verification (bcrypt via passlib)

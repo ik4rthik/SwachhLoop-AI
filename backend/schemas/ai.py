@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — AI & Multi-Agent Schemas
+SwachhLoop SI — AI & Multi-Agent Schemas
 ========================================
 Pydantic v2 validation models for AI service requests, predictions,
 route optimization, verification, and multi-agent workflows.

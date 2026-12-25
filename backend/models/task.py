@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — CleaningTask ORM Model
+SwachhLoop SI — CleaningTask ORM Model
 ========================================
 SQLAlchemy model for the cleaning_tasks table.
 """
@@ -56,6 +56,7 @@ class CleaningTask(Base):
     # Cleanup evidence images (Phase 3+)
     before_image_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     after_image_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    after_extra_image_url: Mapped[str | None] = mapped_column(String(500), nullable=True)  # added from the device
 
     # Timestamps
     assigned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

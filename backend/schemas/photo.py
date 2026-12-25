@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Photo Link Type
+SwachhLoop SI — Photo Link Type
 ==================================
 Response fields of this type leave the API as signed links that expire.
 """

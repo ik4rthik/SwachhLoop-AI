@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Complaints Routes
+SwachhLoop SI — Complaints Routes
 ====================================
 Endpoints:
     POST   /api/complaints                — submit new complaint (citizen)
@@ -8,9 +8,11 @@ Endpoints:
     GET    /api/complaints/{id}           — get single complaint
     PATCH  /api/complaints/{id}/status    — update status (staff/admin)
     PATCH  /api/complaints/{id}/assign    — assign task (staff/admin)
+    POST   /api/complaints/{id}/recheck   — is an approved cleanup really clean? (reporter)
 """
 
 import logging
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,15 +21,19 @@ from backend.api.dependencies import get_current_user, require_staff_or_admin
 from backend.core.config import settings
 from backend.db.session import get_db
 from backend.models.complaint import ComplaintPriority, ComplaintStatus
+from backend.models.recheck import ComplaintRecheck
 from backend.models.user import User, UserRole
 from backend.repositories import complaint_repo, task_repo, notification_repo
-from backend.schemas.complaint import ComplaintAssign, ComplaintResponse, ComplaintStatusUpdate, MapMarker
-from backend.services.audit_service import (
-    ACTION_ASSIGN_TASK, ACTION_SUBMIT_COMPLAINT, ACTION_UPDATE_COMPLAINT_STATUS, log_event
+from backend.schemas.complaint import (
+    ComplaintAssign, ComplaintResponse, ComplaintStatusUpdate, MapMarker, RecheckResponse,
 )
-from backend.services import complaint_workflow as workflow
+from backend.services.audit_service import (
+    ACTION_ASSIGN_TASK, ACTION_RECHECK_COMPLAINT, ACTION_SUBMIT_COMPLAINT, ACTION_UPDATE_COMPLAINT_STATUS, log_event
+)
+from backend.services import complaint_workflow as workflow, follow_up
+from backend.services.authorities import HIGHER_AUTHORITIES
 from backend.services.complaint_analyzer import UrgencyLevel, get_complaint_analyzer
-from backend.services.image_service import store_photo
+from backend.services.image_service import store_photos, was_sent
 from backend.services.waste_detector import get_waste_detector
 from backend.models.notification import NotificationType
 
@@ -55,6 +61,7 @@ def _complaint_to_response(c) -> ComplaintResponse:
         title=c.title,
         description=c.description,
         image_url=c.image_url,
+        extra_image_url=c.extra_image_url,
         latitude=c.latitude,
         longitude=c.longitude,
         location_label=c.location_label,
@@ -67,7 +74,19 @@ def _complaint_to_response(c) -> ComplaintResponse:
         assigned_cleaner=assigned_cleaner,
         task_id=task_id,
         after_image_url=c.task.after_image_url if c.task else None,
+        after_extra_image_url=c.task.after_extra_image_url if c.task else None,
         completed_at=c.task.completed_at if c.task else None,
+        due_at=c.due_at,
+        is_overdue=follow_up.is_overdue(c),
+        escalated_at=c.escalated_at,
+        missed_deadlines=c.missed_deadlines,
+        reopened_count=c.reopened_count,
+        resolved_at=c.resolved_at,
+        citizen_confirmed_at=c.citizen_confirmed_at,
+        can_recheck=follow_up.recheck_error(c) is None,
+        recheck_until=follow_up.recheck_until(c),
+        rechecks=[RecheckResponse.model_validate(r) for r in c.rechecks],
+        higher_authorities=HIGHER_AUTHORITIES if follow_up.is_overdue(c) else [],
         next_statuses=[s.value for s in workflow.next_statuses(c.status, c.task)],
         can_assign=workflow.can_assign(c.status),
     )
@@ -124,12 +143,16 @@ async def submit_complaint(
     location_label: str | None = Form(default=None, max_length=300),
     waste_type: str | None = Form(default=None, max_length=100),
     priority: str | None = Form(default=None),
-    image: UploadFile | None = File(default=None),
+    image: UploadFile | None = File(default=None, description="Photo taken with the live camera (required)"),
+    extra_image: UploadFile | None = File(default=None, description="Photo added from the device (optional)"),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> ComplaintResponse:
     """
-    Submit a waste report. It must say what is wrong and where.
+    Submit a waste report. It must show the waste, say what is wrong and where.
+
+    `image` is the photo the app took with the camera. The server cannot prove
+    that a photo is live; the app offers no other way to fill this field.
 
     Anything the reporter leaves out (waste type, priority) is suggested from
     the description; what they do provide is never overwritten.
@@ -148,6 +171,8 @@ async def submit_complaint(
         raise reject("Provide both latitude and longitude, or neither.")
     if location_label is None and latitude is None:
         raise reject("Provide an address or GPS coordinates so a cleaner can find the place.")
+    if not was_sent(image):
+        raise reject("Take a photo of the waste with the camera.")
 
     priority_enum: ComplaintPriority | None = None
     if priority:
@@ -156,10 +181,7 @@ async def submit_complaint(
         except ValueError:
             raise reject(f"Invalid priority: {priority!r}. Use LOW, MEDIUM, HIGH, or CRITICAL.")
 
-    image_url: str | None = None
-    photo: bytes | None = None
-    if image is not None and image.filename:
-        image_url, photo = await store_photo(image)
+    image_url, extra_image_url, photo = await store_photos(image, extra_image)
 
     suggested_type, confidence, suggested_priority = await _assess_report(description, photo)
     if waste_type is not None:
@@ -180,7 +202,9 @@ async def submit_complaint(
         waste_type=waste_type or suggested_type,
         priority=priority_enum or suggested_priority,
         image_url=image_url,
+        extra_image_url=extra_image_url,
         waste_confidence=confidence,
+        due_at=follow_up.new_deadline(waste_type or suggested_type),
     )
 
     await log_event(
@@ -241,6 +265,7 @@ async def get_map_markers(
 async def list_complaints(
     status: str | None = None,
     priority: str | None = None,
+    needs_attention: bool = False,
     limit: int = 100,
     offset: int = 0,
     current_user: User = Depends(get_current_user),
@@ -250,7 +275,8 @@ async def list_complaints(
     Role-based filtering:
     - Citizen: sees only their own complaints.
     - Cleaner: sees only complaints assigned to them.
-    - Staff / Admin: sees all complaints.
+    - Staff / Admin: sees all complaints, or with needs_attention=true only the
+      open ones that are overdue, reopened, escalated or critical.
     """
     if current_user.role == UserRole.CITIZEN:
         complaints = await complaint_repo.get_complaints(
@@ -269,6 +295,8 @@ async def list_complaints(
             limit=limit,
             offset=offset,
         )
+    elif needs_attention:
+        complaints = await complaint_repo.get_complaints_needing_attention(db, limit=limit, offset=offset)
     else:
         complaints = await complaint_repo.get_complaints(
             db,
@@ -370,6 +398,10 @@ async def update_status(
                 type=NotificationType.WARNING,
             )
 
+    if status_enum == ComplaintStatus.RESOLVED:
+        follow_up.mark_resolved(complaint)
+    elif complaint.status == ComplaintStatus.RESOLVED:
+        follow_up.restart_deadline(complaint)
     await complaint_repo.update_complaint_status(db, complaint_id, status_enum)
 
     if status_enum == ComplaintStatus.RESOLVED:
@@ -377,7 +409,11 @@ async def update_status(
             db=db,
             user_id=complaint.citizen_id,
             title="Complaint Resolved",
-            message=f"Your complaint #{complaint_id} has been cleaned and checked by municipal staff.",
+            message=(
+                f"Your complaint #{complaint_id} has been cleaned and checked by municipal staff. "
+                f"You don't need to do anything. If the waste is still there, you can reopen the report within "
+                f"{settings.recheck_window_days:g} days."
+            ),
             type=NotificationType.SUCCESS,
         )
 
@@ -391,6 +427,99 @@ async def update_status(
         ip_address=request.client.host if request.client else None,
     )
 
+    complaint = await complaint_repo.get_complaint_by_id(db, complaint_id)
+    return _complaint_to_response(complaint)
+
+
+# ---------------------------------------------------------------------------
+# POST /api/complaints/{id}/recheck
+# ---------------------------------------------------------------------------
+
+@router.post(
+    "/{complaint_id}/recheck",
+    response_model=ComplaintResponse,
+    summary="The reporter says whether an approved cleanup is really clean",
+)
+async def recheck_complaint(
+    complaint_id: int,
+    request: Request,
+    still_there: bool = Form(...),
+    note: str | None = Form(default=None, max_length=1000),
+    image: UploadFile | None = File(default=None, description="Photo taken with the live camera"),
+    extra_image: UploadFile | None = File(default=None, description="Photo added from the device (optional)"),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> ComplaintResponse:
+    """
+    Confirming closes the report. "Still there" needs a new camera photo; it reopens the
+    report with a new deadline and tells the cleaner, staff and senior officers.
+    """
+    complaint = await complaint_repo.get_complaint_by_id(db, complaint_id)
+    if complaint is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Complaint not found.")
+    if complaint.citizen_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Only the person who reported this can recheck it."
+        )
+    error = follow_up.recheck_error(complaint)
+    if error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=error)
+
+    if still_there and not was_sent(image):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Take a new photo with the camera that shows the waste is still there.",
+        )
+    image_url, extra_image_url, _ = await store_photos(image, extra_image) if was_sent(image) else (None, None, None)
+
+    task = complaint.task
+    db.add(ComplaintRecheck(
+        complaint_id=complaint_id,
+        still_there=still_there,
+        note=(note or "").strip() or None,
+        image_url=image_url,
+        extra_image_url=extra_image_url,
+        after_image_url=task.after_image_url if task else None,
+        approved_at=complaint.resolved_at,
+    ))
+
+    if still_there:
+        follow_up.restart_deadline(complaint)
+        complaint.reopened_count += 1
+        cleaner = task.assigned_cleaner if task else None
+        if task is not None:
+            await task_repo.reopen_task(db, task)
+        if cleaner is not None and cleaner.is_active:
+            complaint.status = ComplaintStatus.CLEANING
+            await notification_repo.create_notification(
+                db=db,
+                user_id=cleaner.id,
+                title="Cleanup Needs More Work",
+                message=f"The citizen says the waste in complaint #{complaint_id} is still there. "
+                        "Clean the site again and upload a new after-photo.",
+                type=NotificationType.WARNING,
+            )
+        else:
+            complaint.status = ComplaintStatus.VALIDATED  # staff choose another cleaner
+        await follow_up.notify_officers(
+            db,
+            title="Citizen Says Waste Is Still There",
+            message=f"Complaint #{complaint_id} was approved as clean but has been reopened with a new photo.",
+        )
+    else:
+        complaint.citizen_confirmed_at = datetime.now(timezone.utc)
+
+    await db.flush()
+    await log_event(
+        db,
+        action=ACTION_RECHECK_COMPLAINT,
+        actor_id=current_user.id,
+        resource_type="complaint",
+        resource_id=str(complaint_id),
+        detail="Citizen reopened the report: waste still there" if still_there else "Citizen confirmed the cleanup",
+        ip_address=request.client.host if request.client else None,
+    )
+    db.expire(complaint)
     complaint = await complaint_repo.get_complaint_by_id(db, complaint_id)
     return _complaint_to_response(complaint)
 

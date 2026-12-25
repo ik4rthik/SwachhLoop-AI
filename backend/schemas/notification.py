@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Notification Schemas
+SwachhLoop SI — Notification Schemas
 ======================================
 Pydantic request/response models for /api/notifications.
 """

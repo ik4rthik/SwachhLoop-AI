@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Hierarchical Parent Multi-Agent Orchestrator
+SwachhLoop SI — Hierarchical Parent Multi-Agent Orchestrator
 ============================================================
 Coordinates specialized subgraphs using LangGraph, maintains shared state,
 enforces role and policy governance, and records traceable audit steps.

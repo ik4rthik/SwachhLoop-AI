@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Authentication Tests
+SwachhLoop SI — Authentication Tests
 ========================================
 Tests:
   1. User registration (success + duplicate email)

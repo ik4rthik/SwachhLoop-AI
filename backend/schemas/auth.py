@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Authentication Schemas
+SwachhLoop SI — Authentication Schemas
 ========================================
 Pydantic request/response models for the /api/auth/* endpoints.
 """

@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Database Initialization
+SwachhLoop SI — Database Initialization
 =========================================
 Brings the tables up to date, then creates the first administrator and
 (opt-in) demo users.

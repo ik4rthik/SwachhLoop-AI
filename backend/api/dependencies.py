@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — API Dependencies
+SwachhLoop SI — API Dependencies
 ==================================
 FastAPI dependency injection for authentication and role authorization.
 

@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Knowledge & Public Awareness Service (RAG)
+SwachhLoop SI — Knowledge & Public Awareness Service (RAG)
 ==========================================================
 Provides retrieval-augmented generation and guidance for civic waste
 management queries, with bilingual English and Malayalam support

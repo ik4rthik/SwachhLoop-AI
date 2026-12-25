@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Health / Status Routes
+SwachhLoop SI — Health / Status Routes
 ========================================
 Provides the /health and /status endpoints used by:
   - Load balancers to determine if the service is alive

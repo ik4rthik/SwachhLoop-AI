@@ -1,4 +1,4 @@
-# SwachhLoop AI — Phase 5: Evaluation, Guardrails & Production Hardening
+# SwachhLoop SI — Phase 5: Evaluation, Guardrails & Production Hardening
 
 > Phase 5 Architecture, AI Defensive Guardrails, Evaluation Methodology, and Hardening
 > Focus Area: Kalady Grama Panchayat, Ernakulam District, Kerala
@@ -7,7 +7,7 @@
 
 ## 1. Overview & Objectives
 
-Phase 5 hardens SwachhLoop AI into an enterprise-ready, production-grade civic AI platform. Building on top of the Phase 1–4 foundational architecture and LangGraph multi-agent subgraphs, Phase 5 delivers:
+Phase 5 hardens SwachhLoop SI into an enterprise-ready, production-grade civic AI platform. Building on top of the Phase 1–4 foundational architecture and LangGraph multi-agent subgraphs, Phase 5 delivers:
 1. **Reusable AI Evaluation Framework**: An offline, deterministic benchmark suite evaluating complaint NLP classification, waste computer vision, geospatial route constraints, cleanup verification, bilingual RAG grounding, and multi-agent workflows.
 2. **Defensive AI Guardrails & Input Validation**: Strict payload limits, image byte & decompression-bomb verification, geographic coordinate constraint validation, and adversarial prompt-injection heuristics.
 3. **RAG Grounding & Reliability**: Strict separation of retrieval and response generation, token overlap grounding metrics, civic stopword filtering, and explicit insufficient-context uncertainty fallbacks for English and Malayalam queries.

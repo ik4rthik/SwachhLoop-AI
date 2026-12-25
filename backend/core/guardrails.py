@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — AI Guardrails, Defensive Validation & Privacy Protection
+SwachhLoop SI — AI Guardrails, Defensive Validation & Privacy Protection
 =======================================================================
 Phase 5: Defensive engineering around all AI inputs, outputs, and workflows.
 

@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Admin Routes
+SwachhLoop SI — Admin Routes
 ================================
 Endpoints (admin-only):
     GET    /api/admin/users         — list all users

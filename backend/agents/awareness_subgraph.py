@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Public Awareness & RAG Subgraph
+SwachhLoop SI — Public Awareness & RAG Subgraph
 ===============================================
 Specialized LangGraph workflow for retrieving civic waste management
 guidance, handling multilingual English and Malayalam citizen queries,

@@ -1,11 +1,13 @@
 """
-SwachhLoop AI — Audit Log Tests
+SwachhLoop SI — Audit Log Tests
 ===================================
 Tests that critical actions are recorded in audit_logs.
 """
 
 import pytest
 from httpx import AsyncClient
+
+from tests.helpers import photo_file
 
 pytestmark = pytest.mark.asyncio
 
@@ -29,6 +31,7 @@ class TestAuditLog:
         await client.post(
             "/api/complaints",
             data={"title": "Audit Test Complaint", "priority": "LOW", "location_label": "Kalady Junction"},
+            files=photo_file(),
             headers={"Authorization": f"Bearer {citizen_token}"},
         )
 

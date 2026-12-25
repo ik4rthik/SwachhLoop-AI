@@ -1,4 +1,4 @@
-# SwachhLoop AI — Phase 3 Backend Documentation
+# SwachhLoop SI — Phase 3 Backend Documentation
 
 > Phase 3: Authentication + Database + Backend Integration  
 > Branch: `phase-3-backend`
@@ -75,7 +75,8 @@ Demo accounts exist only when `SEED_DEMO_USERS=true`. Their local password is `d
 |--------|------|-------|
 | id | INTEGER PK | |
 | citizen_id | FK → users.id | CASCADE delete |
-| image_url | VARCHAR(500) | Optional |
+| image_url | VARCHAR(500) | Live camera photo (required for new reports) |
+| extra_image_url | VARCHAR(500) | Photo added from the device (optional) |
 | latitude / longitude | FLOAT | Optional |
 | location_label | VARCHAR(300) | |
 | reported_at | DATETIME | |
@@ -85,6 +86,24 @@ Demo accounts exist only when `SEED_DEMO_USERS=true`. Their local password is `d
 | waste_type | VARCHAR(100) | Optional (AI fills in Phase 4) |
 | waste_confidence | FLOAT | 0.0–1.0 (AI placeholder) |
 | title / description | VARCHAR/TEXT | |
+| due_at | DATETIME | Deadline; empty for reports made before deadlines existed |
+| escalated_at | DATETIME | When the current deadline was missed and escalated |
+| resolved_at / citizen_confirmed_at | DATETIME | Staff approval / citizen's confirmation |
+| missed_deadlines / reopened_count | INTEGER | Kept for the life of the report |
+
+### `complaint_rechecks`
+One row per answer a citizen gives after an approved cleanup.
+
+| Column | Type | Notes |
+|--------|------|-------|
+| id | INTEGER PK | |
+| complaint_id | FK → complaints.id | CASCADE delete |
+| still_there | BOOLEAN | true reopens the report |
+| note | TEXT | Optional |
+| image_url | VARCHAR(500) | Citizen's new camera photo (required when still there) |
+| extra_image_url | VARCHAR(500) | Photo added from the device (optional) |
+| after_image_url / approved_at | VARCHAR/DATETIME | The photo and approval the citizen judged, kept as evidence |
+| created_at | DATETIME | |
 
 ### `cleaning_tasks`
 | Column | Type | Notes |
@@ -95,6 +114,7 @@ Demo accounts exist only when `SEED_DEMO_USERS=true`. Their local password is `d
 | assigned_by | FK → users.id | Staff (nullable) |
 | status | ENUM | PENDING \| IN_PROGRESS \| COMPLETED \| CANCELLED |
 | before/after_image_url | VARCHAR(500) | |
+| after_extra_image_url | VARCHAR(500) | Photo added from the cleaner's device (optional) |
 | assigned_at / completed_at | DATETIME | |
 
 ### `notifications`
@@ -147,6 +167,18 @@ Demo accounts exist only when `SEED_DEMO_USERS=true`. Their local password is `d
 | GET | `/{id}` | All | Single complaint (ownership/assignment enforced) |
 | PATCH | `/{id}/status` | Staff/Admin | Update status (query or JSON body) |
 | PATCH | `/{id}/assign` | Staff/Admin | Assign to cleaner (creates cleaning task & moves to ASSIGNED) |
+| POST | `/{id}/recheck` | Reporter | After approval: confirm it is clean, or reopen with a new photo |
+
+`GET /api/complaints?needs_attention=true` gives staff the open reports that are overdue, reopened, escalated or critical.
+
+#### Deadlines, escalation and recheck
+The rules are in `backend/services/follow_up.py`.
+
+- A report is due 12 hours after it is sent (48 for a dead animal) and stays so until staff approve the cleanup. The defaults follow the Swachhata platform's targets for cities. They are not a legal limit; change them with `CLEANUP_DEADLINE_HOURS` and `DEAD_ANIMAL_DEADLINE_HOURS`.
+- The server checks every 5 minutes, and whenever it wakes up. A missed deadline is escalated once: staff, administrators (acting as senior officers) and the citizen are notified in the app. The status does not change.
+- For 7 days after approval (`RECHECK_WINDOW_DAYS`) the reporter can reopen the report or confirm the cleanup. This is optional: without an answer the report stays resolved. Reopening starts a new deadline.
+- The overdue notification and report page give the citizen numbers of higher authorities (`backend/services/authorities.py`, with sources) and a message to copy. Numbers of a single city are left out until local bodies exist.
+- Nothing is sent to anyone outside the app, and no legal complaint is filed.
 
 ### Tasks (`/api/tasks/`)
 | Method | Path | Auth | Description |
@@ -155,7 +187,7 @@ Demo accounts exist only when `SEED_DEMO_USERS=true`. Their local password is `d
 | GET | `/cleaners` | Staff/Admin | List active cleaners available for assignment |
 | GET | `/{id}` | Staff/Admin/Cleaner | Single task (cleaner=own only) |
 | PATCH | `/{id}` | Staff/Admin/Cleaner | Update status (syncs complaint to CLEANING or VERIFICATION) |
-| POST | `/{id}/evidence` | Staff/Admin/Cleaner | Upload after-image proof |
+| POST | `/{id}/evidence` | Staff/Admin/Cleaner | Send the after-photo (`image`, live camera) and optionally `extra_image` |
 
 ### Notifications (`/api/notifications/`)
 | Method | Path | Auth | Description |

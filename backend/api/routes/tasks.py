@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Tasks Routes
+SwachhLoop SI — Tasks Routes
 ================================
 Endpoints:
     GET    /api/tasks         — list tasks (role-filtered)
@@ -22,7 +22,7 @@ from backend.schemas.auth import UserResponse
 from backend.schemas.task import TaskResponse, TaskStatusUpdate
 from backend.services.audit_service import ACTION_UPDATE_TASK_STATUS, ACTION_UPLOAD_EVIDENCE, log_event
 from backend.services import complaint_workflow as workflow
-from backend.services.image_service import store_photo
+from backend.services.image_service import store_photos
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -41,7 +41,9 @@ def _task_to_response(task) -> TaskResponse:
         distance=task.distance,
         notes=task.notes,
         before_image_url=task.before_image_url or (c.image_url if c else None),
+        before_extra_image_url=c.extra_image_url if c else None,
         after_image_url=task.after_image_url,
+        after_extra_image_url=task.after_extra_image_url,
         assigned_at=task.assigned_at,
         completed_at=task.completed_at,
         created_at=task.created_at,
@@ -53,6 +55,7 @@ def _task_to_response(task) -> TaskResponse:
         complaint_longitude=c.longitude if c else None,
         complaint_priority=c.priority.value if c and c.priority else None,
         complaint_waste_type=c.waste_type if c else None,
+        complaint_due_at=c.due_at if c else None,
     )
 
 
@@ -226,7 +229,8 @@ async def update_task(
 async def upload_evidence(
     task_id: int,
     request: Request,
-    image: UploadFile = File(...),
+    image: UploadFile = File(..., description="Photo taken with the live camera"),
+    extra_image: UploadFile | None = File(default=None, description="Photo added from the device (optional)"),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> TaskResponse:
@@ -250,8 +254,8 @@ async def upload_evidence(
             detail="After-photos can be added only while the task is in progress.",
         )
 
-    url, _ = await store_photo(image)
-    task = await task_repo.update_task_after_image(db, task_id, url)
+    url, extra_url, _ = await store_photos(image, extra_image)
+    task = await task_repo.update_task_after_image(db, task_id, url, extra_url)
 
     await log_event(
         db,

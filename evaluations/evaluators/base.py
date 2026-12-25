@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Base Evaluator Interface
+SwachhLoop SI — Base Evaluator Interface
 =========================================
 Defines the standard contract for service and workflow evaluators.
 """

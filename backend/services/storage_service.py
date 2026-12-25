@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Photo Storage
+SwachhLoop SI — Photo Storage
 ================================
 Where photos are kept, chosen with STORAGE_BACKEND:
   local     this server's disk (development)

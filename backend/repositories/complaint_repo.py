@@ -1,15 +1,23 @@
 """
-SwachhLoop AI — Complaint Repository
+SwachhLoop SI — Complaint Repository
 =======================================
 All database operations related to the complaints table.
 """
 
-from sqlalchemy import func, select
+from datetime import datetime, timezone
+
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from backend.models.complaint import Complaint, ComplaintPriority, ComplaintStatus
 from backend.models.task import CleaningTask
+
+_EVERYTHING_SHOWN = (
+    selectinload(Complaint.citizen),
+    selectinload(Complaint.rechecks),
+    selectinload(Complaint.task).selectinload(CleaningTask.assigned_cleaner),
+)
 
 
 async def create_complaint(
@@ -23,7 +31,9 @@ async def create_complaint(
     waste_type: str | None = None,
     priority: ComplaintPriority = ComplaintPriority.MEDIUM,
     image_url: str | None = None,
+    extra_image_url: str | None = None,
     waste_confidence: float | None = None,
+    due_at: datetime | None = None,
 ) -> Complaint:
     complaint = Complaint(
         citizen_id=citizen_id,
@@ -35,8 +45,10 @@ async def create_complaint(
         waste_type=waste_type,
         priority=priority,
         image_url=image_url,
+        extra_image_url=extra_image_url,
         status=ComplaintStatus.SUBMITTED,
         waste_confidence=waste_confidence,
+        due_at=due_at,
     )
     db.add(complaint)
     await db.flush()
@@ -49,10 +61,7 @@ async def get_complaint_by_id(
 ) -> Complaint | None:
     stmt = select(Complaint).where(Complaint.id == complaint_id)
     if load_citizen:
-        stmt = stmt.options(
-            selectinload(Complaint.citizen),
-            selectinload(Complaint.task).selectinload(CleaningTask.assigned_cleaner),
-        )
+        stmt = stmt.options(*_EVERYTHING_SHOWN)
     result = await db.execute(stmt)
     return result.scalar_one_or_none()
 
@@ -67,10 +76,7 @@ async def get_complaints(
 ) -> list[Complaint]:
     stmt = (
         select(Complaint)
-        .options(
-            selectinload(Complaint.citizen),
-            selectinload(Complaint.task).selectinload(CleaningTask.assigned_cleaner),
-        )
+        .options(*_EVERYTHING_SHOWN)
         .order_by(Complaint.reported_at.desc())
         .limit(limit)
         .offset(offset)
@@ -85,6 +91,38 @@ async def get_complaints(
     return list(result.scalars().all())
 
 
+async def get_complaints_needing_attention(
+    db: AsyncSession, limit: int = 100, offset: int = 0
+) -> list[Complaint]:
+    """Open reports that are overdue, reopened, escalated or critical; most urgent deadline first."""
+    result = await db.execute(
+        select(Complaint)
+        .options(*_EVERYTHING_SHOWN)
+        .where(
+            Complaint.status != ComplaintStatus.RESOLVED,
+            or_(
+                Complaint.status == ComplaintStatus.ESCALATED,
+                Complaint.priority == ComplaintPriority.CRITICAL,
+                Complaint.due_at <= datetime.now(timezone.utc),
+                Complaint.reopened_count > 0,
+            ),
+        )
+        .order_by(Complaint.due_at.is_(None), Complaint.due_at, Complaint.id)
+        .limit(limit)
+        .offset(offset)
+    )
+    return list(result.scalars().all())
+
+
+async def count_overdue(db: AsyncSession) -> int:
+    return await db.scalar(
+        select(func.count(Complaint.id)).where(
+            Complaint.status != ComplaintStatus.RESOLVED,
+            Complaint.due_at <= datetime.now(timezone.utc),
+        )
+    ) or 0
+
+
 async def get_complaints_for_cleaner(
     db: AsyncSession,
     cleaner_id: int,
@@ -97,10 +135,7 @@ async def get_complaints_for_cleaner(
         select(Complaint)
         .join(CleaningTask, CleaningTask.complaint_id == Complaint.id)
         .where(CleaningTask.assigned_to == cleaner_id)
-        .options(
-            selectinload(Complaint.citizen),
-            selectinload(Complaint.task).selectinload(CleaningTask.assigned_cleaner),
-        )
+        .options(*_EVERYTHING_SHOWN)
         .order_by(Complaint.reported_at.desc())
         .limit(limit)
         .offset(offset)

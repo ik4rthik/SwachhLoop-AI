@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Task Schemas
+SwachhLoop SI — Task Schemas
 ==============================
 Pydantic request/response models for the /api/tasks/* endpoints.
 """
@@ -26,7 +26,9 @@ class TaskResponse(BaseModel):
     distance: str | None
     notes: str | None
     before_image_url: PhotoLink
+    before_extra_image_url: PhotoLink = None
     after_image_url: PhotoLink
+    after_extra_image_url: PhotoLink = None
     assigned_at: datetime | None
     completed_at: datetime | None
     created_at: datetime
@@ -40,5 +42,6 @@ class TaskResponse(BaseModel):
     complaint_longitude: float | None = None
     complaint_priority: str | None = None
     complaint_waste_type: str | None = None
+    complaint_due_at: datetime | None = None
 
     model_config = {"from_attributes": True}
