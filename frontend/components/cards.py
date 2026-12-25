@@ -1,200 +1,105 @@
 """
-SwachhLoop AI — Shared UI Components: Cards
-=============================================
-GlassCard, StatCard, ComplaintCard, TaskCard
+SwachhLoop SI — Shared Building Blocks
+========================================
+Headings, glass cards, number strips, and the rows for reports and tasks.
+Values that come from people are already HTML-escaped by api_client.
 """
 
-import textwrap
+import re
+
 import streamlit as st
 
-
-# ---------------------------------------------------------------------------
-# Glass Card wrapper
-# ---------------------------------------------------------------------------
-
-def glass_card_open(title: str | None = None, icon: str | None = None) -> None:
-    """Open a glass card container (use with st.container())."""
-    header = ""
-    if title:
-        icon_html = f'<span style="margin-right:0.4rem;">{icon}</span>' if icon else ""
-        header = f'<div class="section-title" style="margin-top:0">{icon_html}{title}</div>'
-    st.markdown(f'<div class="glass-card">{header}', unsafe_allow_html=True)
+from frontend.components.badges import priority_badge_html, status_badge_html
+from frontend.components.design_system import html
 
 
-def glass_card_close() -> None:
-    st.markdown('</div>', unsafe_allow_html=True)
+def page_header(title: str, subtitle: str = "") -> None:
+    below = f'<div class="page-sub">{subtitle}</div>' if subtitle else ""
+    html(f'<div class="page-head"><div><div class="page-h" role="heading" aria-level="1">{title}</div>{below}</div></div>')
 
 
-# ---------------------------------------------------------------------------
-# Stat Card
-# ---------------------------------------------------------------------------
+def section(title: str) -> None:
+    html(f'<div class="sec-h" role="heading" aria-level="2">{title}</div>')
 
-def stat_card(
-    label: str,
-    value: str | int,
-    icon: str = "",
-    variant: str = "default",  # "default" | "brand" | "success" | "critical" | "warning"
-    delta: str | None = None,
-) -> None:
-    """Render a glassmorphic KPI stat card."""
-    delta_html = ""
-    if delta:
-        delta_html = f'<div class="text-muted" style="margin-top:0.25rem;font-size:0.78rem;">{delta}</div>'
 
-    st.markdown(
-        textwrap.dedent(f"""
-        <div class="stat-card {variant}">
-            <div class="stat-icon">{icon}</div>
-            <div class="stat-value">{value}</div>
-            <div class="stat-label">{label}</div>
-            {delta_html}
-        </div>
-        """).strip(),
-        unsafe_allow_html=True,
+def card(body: str, title: str = "", tone: str = "") -> None:
+    """A light glass card. Tones: "good", "bad", "empty"."""
+    heading = f'<div class="card-h" role="heading" aria-level="3">{title}</div>' if title else ""
+    html(f'<div class="card {tone}">{heading}{body}</div>')
+
+
+def empty(message: str) -> None:
+    card(message, tone="empty")
+
+
+def facts(pairs: list[tuple[str, object]]) -> str:
+    return '<dl class="facts">' + "".join(f"<dt>{name}</dt><dd>{value}</dd>" for name, value in pairs) + "</dl>"
+
+
+def stats(numbers: list[tuple]) -> None:
+    """One strip of (label, value) or (label, value, tone). Tones: "good", "warn", "bad"."""
+    cells = "".join(
+        f'<div class="{tone[0] if tone and value else ""}"><b>{value}</b><span>{label}</span></div>' for label, value, *tone in numbers
+    )
+    html(f'<div class="card stats">{cells}</div>')
+
+
+def table(headings: list[str], rows: list[list]) -> None:
+    head = "".join(f"<th>{h}</th>" for h in headings)
+    body = "".join("<tr>" + "".join(f"<td>{cell}</td>" for cell in row) + "</tr>" for row in rows)
+    card(f'<table class="grid"><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>')
+
+
+def profile(user: dict, role: str, pairs: list[tuple[str, object]]) -> None:
+    page_header("Profile")
+    card(
+        f'<div class="who"><div class="avatar">{user.get("avatar_initials", "?")}</div><div><div class="row-t">{user.get("name", "—")}</div>'
+        f'<div class="row-m">{user.get("email", "—")}</div><div class="badges"><span class="badge">{role}</span></div></div></div>'
+    )
+    card(facts(pairs), "Details")
+
+
+def _row(key: str, title: str, meta: list, badges: str, button: str | None) -> bool:
+    details = " · ".join(str(part) for part in meta if part)
+    with st.container(key="row_" + re.sub(r"\W+", "_", key)):
+        html(f'<div class="row-t">{title}</div><div class="row-m">{details}</div><div class="row-b">{badges}</div>')
+        return bool(button) and st.button(button, key=f"btn_{key}", type="primary")
+
+
+def complaint_card(
+    complaint: dict, show_action: bool = True, action_label: str = "View details", place: str = "list"
+) -> bool:
+    """
+    One report with its button. Returns True if the button was clicked.
+    When one page shows the same complaint twice, give each list its own `place`.
+    """
+    from frontend.components.follow_up import deadline_badge_html
+
+    return _row(
+        f"{place}_{complaint['id']}_{action_label if show_action else 'plain'}",
+        complaint["title"],
+        [f"#{complaint['id']}", complaint["location"], complaint["reported_at"], complaint.get("assigned_cleaner") or "Not assigned"],
+        status_badge_html(complaint.get("status", "SUBMITTED"))
+        + deadline_badge_html(complaint)
+        + priority_badge_html(complaint.get("priority", "LOW")),
+        action_label if show_action else None,
     )
 
 
-# ---------------------------------------------------------------------------
-# Complaint Card
-# ---------------------------------------------------------------------------
-
-def complaint_card(complaint: dict, show_action: bool = True, action_label: str = "View Details") -> bool:
-    """
-    Render a compact complaint list card.
-    Returns True if the action button was clicked.
-    """
-    from frontend.components.badges import status_badge_html, priority_badge_html
-
-    status_html = status_badge_html(complaint.get("status", "SUBMITTED"))
-    priority_html = priority_badge_html(complaint.get("priority", "LOW"))
-    cleaner = complaint.get("assigned_cleaner", None)
-    cleaner_html = f"<span>👷 {cleaner}</span>" if cleaner else "<span>Unassigned</span>"
-
-    st.markdown(
-        textwrap.dedent(f"""
-        <div class="complaint-card">
-            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:0.5rem;flex-wrap:wrap;">
-                <div>
-                    <div class="complaint-card-id">{complaint['id']}</div>
-                    <div class="complaint-card-title">{complaint['title']}</div>
-                    <div class="complaint-card-meta" style="margin-top:0.3rem;display:flex;gap:0.75rem;flex-wrap:wrap;align-items:center;">
-                        <span>📍 {complaint['location']}</span>
-                        <span>🕐 {complaint['reported_at']}</span>
-                        {cleaner_html}
-                    </div>
-                </div>
-                <div style="display:flex;flex-direction:column;align-items:flex-end;gap:0.3rem;flex-shrink:0;">
-                    {priority_html}
-                    {status_html}
-                </div>
-            </div>
-        </div>
-        """).strip(),
-        unsafe_allow_html=True,
+def task_card(task: dict, show_action: bool = True) -> bool:
+    """One cleanup task with its button. Returns True if the button was clicked."""
+    return _row(
+        f"task_{task['id']}",
+        task["title"],
+        [f"Task #{task['id']}", task["location"], task["waste_type"], "" if task["distance"] == "—" else task["distance"], f"Due by {task['due_at']}" if task.get("due_at") else ""],
+        status_badge_html(task.get("status", "PENDING")) + priority_badge_html(task.get("priority", "LOW")),
+        "View task" if show_action else None,
     )
 
-    if show_action:
-        clicked = st.button(action_label, key=f"btn_{complaint['id']}_{action_label}", type="primary")
-        return clicked
-    return False
 
-
-# ---------------------------------------------------------------------------
-# Task Card (Cleaner)
-# ---------------------------------------------------------------------------
-
-def task_card(task: dict) -> bool:
-    """
-    Render a cleaner task card.
-    Returns True if View Task is clicked.
-    """
-    from frontend.components.badges import status_badge_html, priority_badge_html
-
-    priority_html = priority_badge_html(task.get("priority", "LOW"))
-    status_html = status_badge_html(task.get("status", "PENDING"))
-
-    priority_border_color = {
-        "CRITICAL": "#c62828",
-        "HIGH": "#e65100",
-        "MEDIUM": "#f57f17",
-        "LOW": "#2d6a4f",
-    }.get(task.get("priority", "LOW"), "#9090a8")
-
-    st.markdown(
-        textwrap.dedent(f"""
-        <div class="complaint-card" style="border-left: 4px solid {priority_border_color};">
-            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:0.5rem;flex-wrap:wrap;">
-                <div>
-                    <div class="complaint-card-id">{task['id']} · {task['complaint_id']}</div>
-                    <div class="complaint-card-title">{task['title']}</div>
-                    <div class="complaint-card-meta" style="margin-top:0.3rem;display:flex;gap:0.75rem;flex-wrap:wrap;align-items:center;">
-                        <span>📍 {task['location']}</span>
-                        <span>🗺️ {task['distance']}</span>
-                        <span>⏱️ Est. {task['estimated_time']}</span>
-                        <span>🗑️ {task['waste_type']}</span>
-                    </div>
-                </div>
-                <div style="display:flex;flex-direction:column;align-items:flex-end;gap:0.3rem;flex-shrink:0;">
-                    {priority_html}
-                    {status_html}
-                </div>
-            </div>
-        </div>
-        """).strip(),
-        unsafe_allow_html=True,
-    )
-
-    col1, col2 = st.columns([3, 1])
-    with col2:
-        clicked = st.button("View Task →", key=f"task_btn_{task['id']}", type="primary")
-    return clicked
-
-
-# ---------------------------------------------------------------------------
-# AI Assessment Card (Municipal Staff / Detail)
-# ---------------------------------------------------------------------------
-
-def ai_assessment_card(
-    waste_type: str,
-    confidence: int | None,
-    priority: str,
-    reason: str,
-) -> None:
-    """Render the assessment block. Without a confidence, no AI model was involved."""
-    label = "AI Assessment" if confidence is not None else "Initial Assessment"
-    priority_color = {
-        "CRITICAL": "#c62828",
-        "HIGH": "#e65100",
-        "MEDIUM": "#f57f17",
-        "LOW": "#2d6a4f",
-    }.get(priority.upper(), "#9090a8")
-
-    st.markdown(
-        textwrap.dedent(f"""
-        <div class="ai-badge" style="margin-bottom:1rem;">
-            <div style="display:flex;align-items:center;gap:0.5rem;margin-bottom:0.75rem;">
-                <span style="font-size:1.1rem;">🔎</span>
-                <span class="ai-badge-label">{label}</span>
-            </div>
-            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:1rem;">
-                <div>
-                    <div class="ai-badge-label">Waste Type</div>
-                    <div class="ai-badge-value">{waste_type}</div>
-                </div>
-                <div>
-                    <div class="ai-badge-label">Confidence</div>
-                    <div class="ai-badge-value">{f"{confidence}%" if confidence is not None else "—"}</div>
-                </div>
-                <div>
-                    <div class="ai-badge-label">Priority</div>
-                    <div class="ai-badge-value" style="color:{priority_color};">{priority}</div>
-                </div>
-            </div>
-            <div style="margin-top:0.75rem;padding-top:0.75rem;border-top:1px solid rgba(107,39,55,0.10);">
-                <div class="ai-badge-label">Reason</div>
-                <div style="font-size:0.85rem;color:var(--text-secondary);margin-top:0.2rem;">{reason}</div>
-            </div>
-        </div>
-        """).strip(),
-        unsafe_allow_html=True,
-    )
+def ai_assessment_card(waste_type: str, confidence: int | None, priority: str, reason: str) -> None:
+    """How the report was assessed. Without a confidence, no trained model was involved."""
+    pairs = [("Waste type", waste_type), ("Priority", priority.title())]
+    if confidence is not None:
+        pairs.append(("Confidence", f"{confidence}%"))
+    card(f"<p>{reason}</p>{facts(pairs)}", "SI assessment" if confidence is not None else "Initial assessment")

@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Phase 5 AI Evaluation Framework Unit & Integration Tests
+SwachhLoop SI — Phase 5 AI Evaluation Framework Unit & Integration Tests
 ========================================================================
 Tests for:
   - Metric computation functions (classification, route constraints, RAG grounding, workflows)

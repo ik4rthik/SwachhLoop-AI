@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Phase 5 Resilience, API Hardening & Security Tests
+SwachhLoop SI — Phase 5 Resilience, API Hardening & Security Tests
 ==================================================================
 Tests for:
   - API endpoint defensive input validation (image types, sizes, empty payloads)

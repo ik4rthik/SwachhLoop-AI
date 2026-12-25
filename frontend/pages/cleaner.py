@@ -1,55 +1,55 @@
 """
-SwachhLoop AI — Cleaner Dashboard & Sub-pages
-===============================================
-Phase 2: Full prototype with mock data.
-Phase 3: Connect to real API via frontend/services/api_client.py
-
-Sub-pages:
-    dashboard    — Overview, today's tasks, stats
-    my_tasks     — Task list with filtering
-    map          — Task map view
-    task_history — Completed tasks
-    notifications — Notification feed
-    profile      — Cleaner profile
+SwachhLoop SI — Cleaner Pages
+===============================
+    dashboard, my_tasks (and one task), map, task_history, notifications, profile
 """
 
 import streamlit as st
 
 from frontend.components import (
-    render_topbar, stat_card, task_card,
-    render_timeline, render_map, render_notifications,
-    status_badge_html, priority_badge_html,
+    card, empty, facts, page_header, priority_badge_html, profile, render_map,
+    render_notifications, section, stats, status_badge_html, task_card,
 )
+from frontend.components.live import extra_photo, live_photo
 from frontend.services.api_client import (
     get_tasks, get_task_by_id, start_task, finish_task,
-    get_notifications, show_photo,
+    get_notifications, show_photo, show_extra_photo,
 )
 from frontend.services.location import directions_url
 
+PRIORITY_ORDER = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
+
 
 def render() -> None:
-    """Entry point — routes to the appropriate cleaner sub-page."""
+    """Opens the page chosen in the menu."""
     user = st.session_state.get("user", {})
-    current_page = st.session_state.get("current_page", "dashboard")
-
-    render_topbar(user, "cleaner", current_page.replace("_", " ").title())
+    page = st.session_state.get("current_page", "dashboard")
 
     if "selected_task" in st.session_state:
         _render_task_detail(st.session_state["selected_task"])
-    elif current_page == "dashboard":
-        _render_dashboard(user)
-    elif current_page == "my_tasks":
+    elif page == "my_tasks":
         _render_my_tasks()
-    elif current_page == "map":
-        _render_map_view()
-    elif current_page == "task_history":
+    elif page == "map":
+        page_header("Map", "Where your tasks are.")
+        render_map(_markers(get_tasks()), height=520)
+    elif page == "task_history":
         _render_task_history()
-    elif current_page == "notifications":
+    elif page == "notifications":
         render_notifications(get_notifications("cleaner"), "cleaner")
-    elif current_page == "profile":
+    elif page == "profile":
         _render_profile(user)
     else:
         _render_dashboard(user)
+
+
+def _markers(tasks: list[dict]) -> list[dict]:
+    return [{"lat": t["lat"], "lon": t["lon"], "type": t["priority"], "label": t["title"]} for t in tasks if t.get("lat")]
+
+
+def _open_when_clicked(task: dict) -> None:
+    if task_card(task):
+        st.session_state["selected_task"] = task["id"]
+        st.rerun()
 
 
 # ---------------------------------------------------------------------------
@@ -57,346 +57,143 @@ def render() -> None:
 # ---------------------------------------------------------------------------
 
 def _render_dashboard(user: dict) -> None:
-    name = user.get("name", "").split()[0]
     tasks = get_tasks(cleaner_id=user.get("id", "u002"))
+    todo = sorted(
+        (t for t in tasks if t["status"] in ("PENDING", "IN_PROGRESS")),
+        key=lambda t: PRIORITY_ORDER.get(t["priority"], 9),
+    )
 
-    today_tasks = [t for t in tasks if t["status"] in ("PENDING", "IN_PROGRESS")]
-    completed = [t for t in tasks if t["status"] == "COMPLETED"]
-    critical = [t for t in today_tasks if t["priority"] == "CRITICAL"]
-    high = [t for t in today_tasks if t["priority"] == "HIGH"]
+    count = "no open tasks" if not todo else "1 open task" if len(todo) == 1 else f"{len(todo)} open tasks"
+    page_header(f"Hello, {(user.get('name') or 'there').split()[0]}", f"You have {count}.")
+    stats([
+        ("Open tasks", len(todo)),
+        ("Critical", sum(1 for t in todo if t["priority"] == "CRITICAL"), "bad"),
+        ("High priority", sum(1 for t in todo if t["priority"] == "HIGH"), "warn"),
+        ("Completed", sum(1 for t in tasks if t["status"] == "COMPLETED"), "good"),
+    ])
 
-    # Greeting
-    c_greet, c_action = st.columns([3, 1])
-    with c_greet:
-        st.markdown(
-            f"""
-            <div class="glass-card" style="padding:1.25rem 1.5rem;margin-bottom:1.25rem;">
-                <div class="page-title">Hello, {name} 👷</div>
-                <div class="page-subtitle">You have <strong>{len(today_tasks)}</strong> open tasks.</div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-    with c_action:
-        st.markdown('<div style="height:0.8rem;"></div>', unsafe_allow_html=True)
-        if st.button("📋 View My Tasks", type="primary", key="goto_tasks_btn", use_container_width=True):
+    left, right = st.columns([1.25, 1], gap="medium")
+    with left:
+        section("Do these first")
+        if not todo:
+            empty("Nothing to do right now.")
+        for task in todo[:3]:
+            _open_when_clicked(task)
+        if len(todo) > 3 and st.button("View all my tasks", key="goto_tasks_btn"):
             st.session_state["current_page"] = "my_tasks"
             st.rerun()
-
-    # KPIs
-    c1, c2, c3, c4 = st.columns(4)
-    with c1: stat_card("Open Tasks", len(today_tasks), "📋", "brand")
-    with c2: stat_card("Critical", len(critical), "🔴", "critical")
-    with c3: stat_card("High Priority", len(high), "🟠", "warning")
-    with c4: stat_card("Completed", len(completed), "✅", "success")
-
-    st.markdown("<br>", unsafe_allow_html=True)
-
-    left, right = st.columns([1.2, 1])
-
-    with left:
-        st.markdown('<div class="section-title">📋 Priority Tasks</div>', unsafe_allow_html=True)
-        if not today_tasks:
-            st.markdown(
-                '<div class="glass-card" style="text-align:center;padding:2rem;color:var(--text-muted);">🎉 No pending tasks! Great job.</div>',
-                unsafe_allow_html=True,
-            )
-        else:
-            # Show top 3 by priority order
-            priority_order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
-            sorted_tasks = sorted(today_tasks, key=lambda t: priority_order.get(t["priority"], 9))
-            for t in sorted_tasks[:3]:
-                clicked = task_card(t)
-                if clicked:
-                    st.session_state["selected_task"] = t["id"]
-                    st.rerun()
-
     with right:
-        st.markdown('<div class="section-title">🗺️ Task Map</div>', unsafe_allow_html=True)
-        # Build cleaner-specific markers
-        task_markers = []
-        for t in today_tasks:
-            if t.get("lat"):
-                task_markers.append({
-                    "lat": t["lat"], "lon": t["lon"],
-                    "type": t["priority"],
-                    "label": t["title"],
-                })
-        render_map(task_markers, height=240, show_legend=True)
+        render_map(_markers(todo), height=300, title="Task map")
 
 
 # ---------------------------------------------------------------------------
-# My Tasks
+# Tasks
 # ---------------------------------------------------------------------------
 
 def _render_my_tasks() -> None:
-    st.markdown(
-        '<div class="page-title">✅ My Tasks</div>'
-        '<p class="page-subtitle">All tasks assigned to you.</p>',
-        unsafe_allow_html=True,
-    )
-
+    page_header("My tasks", "Most urgent first.")
     tasks = get_tasks()
-
-    status_filter = st.selectbox(
-        "Filter",
-        options=["All", "PENDING", "IN_PROGRESS", "COMPLETED"],
-        label_visibility="collapsed",
-        key="tasks_filter",
-    )
-    filtered = [t for t in tasks if status_filter == "All" or t["status"] == status_filter]
-
-    st.markdown("<br>", unsafe_allow_html=True)
-
-    if not filtered:
-        st.markdown(
-            '<div class="glass-card" style="text-align:center;padding:3rem;color:var(--text-muted);">No tasks found.</div>',
-            unsafe_allow_html=True,
+    with st.container(key="filter"):
+        status = st.selectbox(
+            "Filter",
+            options=["All", "PENDING", "IN_PROGRESS", "COMPLETED"],
+            format_func=lambda s: {"PENDING": "Not started", "IN_PROGRESS": "In progress"}.get(s, s.capitalize()),
+            label_visibility="collapsed",
+            key="tasks_filter",
         )
-        return
+    shown = [t for t in tasks if status in ("All", t["status"])]
+    if not shown:
+        empty("No tasks here.")
+    for task in sorted(shown, key=lambda t: (PRIORITY_ORDER.get(t["priority"], 9), t["status"] != "IN_PROGRESS")):
+        _open_when_clicked(task)
 
-    priority_order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
-    sorted_tasks = sorted(filtered, key=lambda t: (priority_order.get(t["priority"], 9),
-                                                    0 if t["status"] == "IN_PROGRESS" else 1))
-    for t in sorted_tasks:
-        clicked = task_card(t)
-        if clicked:
-            st.session_state["selected_task"] = t["id"]
-            st.rerun()
-
-
-# ---------------------------------------------------------------------------
-# Task Detail
-# ---------------------------------------------------------------------------
 
 def _render_task_detail(task_id: str) -> None:
     task = get_task_by_id(task_id)
-    if not task:
-        st.error(f"Task {task_id} not found.")
-        if st.button("← Back"):
-            del st.session_state["selected_task"]
-            st.rerun()
-        return
-
-    if st.button("← Back to Tasks", key="back_from_task"):
+    if st.button("Back", icon=":material/arrow_back:", key="back_from_task"):
         del st.session_state["selected_task"]
         st.rerun()
+    if not task:
+        st.error(f"Task {task_id} not found.")
+        return
 
-    st.markdown("<br>", unsafe_allow_html=True)
-
-    task_state = task["status"]
-
-    # Header
-    priority_color = {"CRITICAL": "#c62828", "HIGH": "#e65100", "MEDIUM": "#f57f17", "LOW": "#2d6a4f"}.get(task["priority"], "#9090a8")
-    st.markdown(
-        f"""
-        <div class="glass-card" style="border-left:5px solid {priority_color};">
-            <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:0.75rem;align-items:flex-start;">
-                <div>
-                    <div class="complaint-card-id">{task['id']} · {task['complaint_id']}</div>
-                    <div class="page-title" style="font-size:1.4rem;">{task['title']}</div>
-                    <div class="page-subtitle">📍 {task['location']}</div>
-                </div>
-                <div style="display:flex;flex-direction:column;gap:0.3rem;align-items:flex-end;">
-                    {priority_badge_html(task['priority'])}
-                    {status_badge_html(task_state)}
-                </div>
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-    left, right = st.columns([1, 1])
+    page_header(task["title"], f"Task #{task['id']} · {task['location']}")
+    left, right = st.columns([1.25, 1], gap="medium")
 
     with left:
-        st.markdown(
-            f"""
-            <div class="glass-card">
-                <div class="section-title" style="margin-top:0;">📋 Task Details</div>
-                <div style="display:grid;grid-template-columns:auto 1fr;gap:0.5rem 1rem;font-size:0.85rem;">
-                    <span style="color:var(--text-muted);">Waste Type</span><span style="font-weight:500;">{task['waste_type']}</span>
-                    <span style="color:var(--text-muted);">Distance</span><span style="font-weight:500;">{task['distance']}</span>
-                    <span style="color:var(--text-muted);">Est. Time</span><span style="font-weight:500;">{task['estimated_time']}</span>
-                    <span style="color:var(--text-muted);">Assigned</span><span style="font-weight:500;">{task['assigned_at']}</span>
-                </div>
-                <hr class="styled">
-                <div style="font-size:0.85rem;color:var(--text-secondary);line-height:1.7;">{task['description']}</div>
-            </div>
-            """,
-            unsafe_allow_html=True,
+        _render_next_step(task)
+        card(
+            f"<p>{task['description']}</p>" + facts([
+                ("Kind of waste", task["waste_type"]),
+                ("Distance", task["distance"]),
+                ("Estimated time", task["estimated_time"]),
+                ("Assigned", task["assigned_at"]),
+                ("Due by", task.get("due_at", "—")),
+            ]),
+            "Details",
         )
 
-        # Actions based on state
-        if task_state == "PENDING":
-            col_nav, col_start = st.columns(2)
-            with col_nav:
-                st.link_button("🗺️ Navigate", directions_url(task), use_container_width=True)
-            with col_start:
-                if st.button("▶️ Start Cleaning", type="primary", use_container_width=True):
-                    result = start_task(task_id)
-                    if result["success"]:
-                        st.rerun()
-                    st.error(f"The task was not started. {result['message']}")
-
-        elif task_state == "IN_PROGRESS":
-            st.markdown(
-                """
-                <div class="glass-card" style="background:rgba(107,39,55,0.05);border-color:rgba(107,39,55,0.2);text-align:center;padding:1rem;">
-                    <div style="font-size:1.2rem;margin-bottom:0.3rem;">🧹</div>
-                    <div style="font-weight:600;color:#6B2737;">Cleaning In Progress</div>
-                    <div class="text-muted">Upload an after photo to submit for verification.</div>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-
-            uploaded = st.file_uploader(
-                "📷 Upload After Photo",
-                type=["jpg", "jpeg", "png", "webp"],
-                key=f"after_photo_{task_id}",
-                help="Municipal staff compare this with the reported photo.",
-            )
-            if uploaded:
-                st.image(uploaded, caption="After cleanup photo — preview", use_container_width=True)
-
-            if st.button("📤 Submit for Verification", type="primary", use_container_width=True):
-                if uploaded:
-                    with st.spinner("Uploading your photo…"):
-                        result = finish_task(task_id, uploaded)
-                    if result["success"]:
-                        st.rerun()
-                    st.error(f"The cleanup was not submitted. {result['message']}")
-                else:
-                    st.warning("Please upload an after photo before submitting.")
-
-        elif task_state == "COMPLETED":
-            st.markdown(
-                """
-                <div class="success-banner" style="padding:1.5rem;">
-                    <div class="success-icon">🎉</div>
-                    <div class="success-title">Task Submitted for Verification!</div>
-                    <div style="color:#5a5a7a;font-size:0.85rem;margin-top:0.3rem;">
-                        Municipal staff will check your photo. You'll be notified if more work is needed.
-                    </div>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-            show_photo(task.get("after_image_url"), "Your after-photo")
-
     with right:
+        card(f'<div class="badges" style="margin:0;">{status_badge_html(task["status"])}{priority_badge_html(task["priority"])}</div>')
         show_photo(task.get("image_url"), "Reported photo")
+        show_extra_photo(task.get("extra_image_url"))
         if task.get("lat"):
             render_map(
                 [{"lat": task["lat"], "lon": task["lon"], "type": task["priority"], "label": task["location"]}],
-                height=220,
+                height=240,
                 title="Location",
                 show_legend=False,
             )
 
 
-# ---------------------------------------------------------------------------
-# Map View
-# ---------------------------------------------------------------------------
+def _render_next_step(task: dict) -> None:
+    """Only what the cleaner can do now."""
+    if task["status"] == "PENDING":
+        with st.container(key="panel_start"):
+            navigate, start = st.columns(2)
+            navigate.link_button("Get directions", directions_url(task), use_container_width=True)
+            if start.button("Start cleaning", type="primary", use_container_width=True):
+                result = start_task(task["id"])
+                if result["success"]:
+                    st.rerun()
+                st.error(f"The task was not started. {result['message']}")
 
-def _render_map_view() -> None:
-    st.markdown(
-        '<div class="page-title">🗺️ Task Map</div>'
-        '<p class="page-subtitle">All your assigned tasks on the map.</p>',
-        unsafe_allow_html=True,
-    )
+    elif task["status"] == "IN_PROGRESS":
+        with st.container(key="panel_finish"):
+            photo = live_photo("Live photo of the clean place *", key=f"after_photo_{task['id']}")
+            extra = extra_photo(key=f"after_extra_{task['id']}")
+            directions, submit = st.columns(2)
+            directions.link_button("Get directions", directions_url(task), use_container_width=True)
+            if submit.button("Submit cleanup", type="primary", use_container_width=True):
+                if not photo:
+                    st.warning("Please take a live photo of the clean place first.")
+                    return
+                with st.spinner("Sending your photo…"):
+                    result = finish_task(task["id"], photo, extra)
+                if result["success"]:
+                    st.rerun()
+                st.error(f"The cleanup was not submitted. {result['message']}")
 
-    tasks = get_tasks()
-    markers = []
-    for t in tasks:
-        if t.get("lat"):
-            markers.append({
-                "lat": t["lat"], "lon": t["lon"],
-                "type": t["priority"],
-                "label": f"{t['id']}: {t['title']}",
-            })
-    render_map(markers, height=400, show_legend=True)
+    elif task["status"] == "COMPLETED":
+        card("<p>Municipal staff check your photo. You are told if more work is needed.</p>", "Cleanup submitted", tone="good")
+        show_photo(task.get("after_image_url"), "Your after-photo")
+        show_extra_photo(task.get("after_extra_image_url"))
 
-# ---------------------------------------------------------------------------
-# Task History
-# ---------------------------------------------------------------------------
 
 def _render_task_history() -> None:
-    st.markdown(
-        '<div class="page-title">📂 Task History</div>'
-        '<p class="page-subtitle">Your completed cleanup tasks.</p>',
-        unsafe_allow_html=True,
-    )
-
-    tasks = get_tasks()
-    completed = [t for t in tasks if t["status"] == "COMPLETED"]
-
+    page_header("History", "Cleanups you have completed.")
+    completed = [t for t in get_tasks() if t["status"] == "COMPLETED"]
     if not completed:
-        st.markdown(
-            '<div class="glass-card" style="text-align:center;padding:3rem;color:var(--text-muted);">No completed tasks yet.</div>',
-            unsafe_allow_html=True,
-        )
-        return
+        empty("No completed tasks yet.")
+    for task in completed:
+        task_card(task, show_action=False)
 
-    for t in completed:
-        st.markdown(
-            f"""
-            <div class="complaint-card" style="border-left:4px solid #2d6a4f;">
-                <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;">
-                    <div>
-                        <div class="complaint-card-id">{t['id']}</div>
-                        <div class="complaint-card-title">{t['title']}</div>
-                        <div class="complaint-card-meta">📍 {t['location']} · {t['waste_type']}</div>
-                    </div>
-                    <div>{status_badge_html(t['status'])}</div>
-                </div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-
-
-# ---------------------------------------------------------------------------
-# Profile
-# ---------------------------------------------------------------------------
 
 def _render_profile(user: dict) -> None:
-    st.markdown(
-        '<div class="page-title">👤 My Profile</div>'
-        '<p class="page-subtitle">Your account and performance details.</p>',
-        unsafe_allow_html=True,
-    )
-
-    completed = sum(1 for t in get_tasks() if t["status"] == "COMPLETED")
-
-    c1, c2 = st.columns([1, 1.5])
-    with c1:
-        st.markdown(
-            f"""
-            <div class="glass-card" style="text-align:center;padding:2rem;">
-                <div class="avatar" style="width:60px;height:60px;font-size:1.3rem;margin:0 auto 1rem;">{user.get('avatar_initials','?')}</div>
-                <div style="font-family:'Outfit',sans-serif;font-size:1.1rem;font-weight:700;">{user.get('name','—')}</div>
-                <div style="font-size:0.82rem;color:var(--text-secondary);margin:0.2rem 0;">{user.get('email','—')}</div>
-                <div class="sidebar-role-chip" style="margin-top:0.5rem;">Cleaner</div>
-                <div class="text-muted">Employee ID: {user.get('employee_id','—')}</div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-    with c2:
-        st.markdown(
-            f"""
-            <div class="glass-card">
-                <div class="section-title" style="margin-top:0;">Work Summary</div>
-                <div style="display:grid;grid-template-columns:auto 1fr;gap:0.5rem 1.5rem;font-size:0.85rem;">
-                    <span style="color:var(--text-muted);">Zone</span><span>{user.get('ward','—')}</span>
-                    <span style="color:var(--text-muted);">Phone</span><span>{user.get('phone','—')}</span>
-                    <span style="color:var(--text-muted);">Member since</span><span>{user.get('joined','—')}</span>
-                    <span style="color:var(--text-muted);">Tasks Completed</span>
-                    <span style="font-weight:700;color:#2d6a4f;">{completed}</span>
-                </div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
+    profile(user, "Cleaner", [
+        ("Employee ID", user.get("employee_id", "—")),
+        ("Zone", user.get("ward", "—")),
+        ("Phone", user.get("phone", "—")),
+        ("Member since", user.get("joined", "—")),
+        ("Tasks completed", sum(1 for t in get_tasks() if t["status"] == "COMPLETED")),
+    ])

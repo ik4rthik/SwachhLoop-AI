@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — LangGraph Multi-Agent Workflow Evaluator
+SwachhLoop SI — LangGraph Multi-Agent Workflow Evaluator
 =======================================================
 Evaluates multi-agent orchestration completion rates, review gate decisions,
 error handling on unknown tasks, and latency.

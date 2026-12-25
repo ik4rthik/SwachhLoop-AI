@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Photo Route
+SwachhLoop SI — Photo Route
 ==============================
 Endpoint:
     GET /uploads/{name}?expires=...&signature=...  — a stored photo

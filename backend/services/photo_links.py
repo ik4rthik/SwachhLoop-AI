@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Signed Photo Links
+SwachhLoop SI — Signed Photo Links
 =====================================
 Photos may show homes, vehicles or people, so a link works only for a limited
 time and only if this server made it. Links are added to API responses, which

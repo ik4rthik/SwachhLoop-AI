@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Phase 5 RAG Reliability & Grounding Tests
+SwachhLoop SI — Phase 5 RAG Reliability & Grounding Tests
 =========================================================
 Tests for:
   - Strict separation of retrieval and response generation

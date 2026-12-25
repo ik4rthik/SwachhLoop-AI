@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Waste Detector Service Interface
+SwachhLoop SI — Waste Detector Service Interface
 =================================================
 Defines the CONTRACT for the computer vision waste detection service.
 

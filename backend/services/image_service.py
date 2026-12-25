@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Evidence Image Intake
+SwachhLoop SI — Evidence Image Intake
 =======================================
 Every uploaded photo passes through here before it is stored.
 
@@ -44,8 +44,25 @@ def normalise_image(data: bytes) -> bytes:
     return output.getvalue()
 
 
-async def store_photo(upload: UploadFile) -> tuple[str, bytes]:
-    """Validate and store an uploaded photo. Returns its reference and clean bytes."""
+def was_sent(upload: UploadFile | None) -> bool:
+    return upload is not None and bool(upload.filename)
+
+
+async def store_photos(live: UploadFile, extra: UploadFile | None = None) -> tuple[str, str | None, bytes]:
+    """
+    Store the camera photo and, if there is one, the photo added from the device.
+
+    Both are checked before either is stored. Returns their references and the
+    clean bytes of the camera photo.
+    """
+    photo = await _clean(live)
+    extra_photo = await _clean(extra) if was_sent(extra) else None
+    reference = await save_upload(photo, ".jpg", "image/jpeg")
+    extra_reference = await save_upload(extra_photo, ".jpg", "image/jpeg") if extra_photo else None
+    return reference, extra_reference, photo
+
+
+async def _clean(upload: UploadFile) -> bytes:
     limit = settings.max_image_upload_bytes
     data = await upload.read(limit + 1)
     if len(data) > limit:
@@ -54,9 +71,8 @@ async def store_photo(upload: UploadFile) -> tuple[str, bytes]:
             detail=f"Image must be smaller than {limit // (1024 * 1024)} MB.",
         )
     try:
-        clean = await asyncio.to_thread(normalise_image, data)
+        return await asyncio.to_thread(normalise_image, data)
     except InvalidImageError as err:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(err)
         ) from err
-    return await save_upload(clean, ".jpg", "image/jpeg"), clean

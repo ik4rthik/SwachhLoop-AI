@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Database Migrations
+SwachhLoop SI — Database Migrations
 ======================================
 Runs automatically when the backend starts (see backend/db/init_db.py).
 

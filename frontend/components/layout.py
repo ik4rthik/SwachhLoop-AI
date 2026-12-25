@@ -1,169 +1,124 @@
 """
-SwachhLoop AI — Layout Components
-====================================
-Sidebar navigation and top bar rendering.
+SwachhLoop SI — Menu of the Signed-in Pages
+============================================
+One menu: a glass rail at the side on laptops, a bar at the bottom on phones
+(only the CSS differs). Phones also get a small bar at the top.
 """
 
 import streamlit as st
+from streamlit.components.v1 import html as run_script
 
-
-# ---------------------------------------------------------------------------
-# Navigation configs per role
-# ---------------------------------------------------------------------------
+from frontend.components.design_system import html, inject_app_css
+from frontend.components.logo import logo_html
 
 ROLE_LABELS = {
-    "citizen":        "Citizen",
-    "cleaner":        "Cleaner",
-    "municipal_staff": "Municipal Staff",
-    "admin":          "Admin",
+    "citizen": "Citizen",
+    "cleaner": "Cleaner",
+    "municipal_staff": "Municipal staff",
+    "admin": "Admin",
 }
 
+# (page, icon from Material Symbols, label)
 ROLE_NAV = {
     "citizen": [
-        ("dashboard",       "🏠", "Dashboard"),
-        ("report_waste",    "📸", "Report Waste"),
-        ("my_complaints",   "📋", "My Complaints"),
-        ("nearby_issues",   "📍", "Nearby Issues"),
-        ("awareness",       "💡", "Awareness"),
-        ("notifications",   "🔔", "Notifications"),
-        ("profile",         "👤", "Profile"),
+        ("dashboard", "home", "Home"),
+        ("report_waste", "add_a_photo", "Report waste"),
+        ("my_complaints", "list_alt", "My reports"),
+        ("nearby_issues", "location_on", "Nearby"),
+        ("awareness", "eco", "Awareness"),
+        ("notifications", "notifications", "Notifications"),
+        ("profile", "person", "Profile"),
     ],
     "cleaner": [
-        ("dashboard",       "🏠", "Dashboard"),
-        ("my_tasks",        "✅", "My Tasks"),
-        ("map",             "🗺️", "Map"),
-        ("task_history",    "📂", "Task History"),
-        ("notifications",   "🔔", "Notifications"),
-        ("profile",         "👤", "Profile"),
+        ("dashboard", "home", "Home"),
+        ("my_tasks", "checklist", "My tasks"),
+        ("map", "map", "Map"),
+        ("task_history", "history", "History"),
+        ("notifications", "notifications", "Notifications"),
+        ("profile", "person", "Profile"),
     ],
     "municipal_staff": [
-        ("dashboard",       "🏠", "Dashboard"),
-        ("complaints",      "📋", "Complaints"),
-        ("waste_map",       "🗺️", "Waste Map"),
-        ("tasks",           "✅", "Tasks"),
-        ("escalations",     "⚠️", "Escalations"),
-        ("analytics",       "📊", "Analytics"),
-        ("notifications",   "🔔", "Notifications"),
-        ("profile",         "👤", "Profile"),
+        ("dashboard", "home", "Home"),
+        ("complaints", "list_alt", "Complaints"),
+        ("waste_map", "map", "Waste map"),
+        ("tasks", "checklist", "Tasks"),
+        ("escalations", "priority_high", "Escalations"),
+        ("analytics", "bar_chart", "Analytics"),
+        ("notifications", "notifications", "Notifications"),
+        ("profile", "person", "Profile"),
     ],
     "admin": [
-        ("dashboard",       "🏠", "Dashboard"),
-        ("users",           "👥", "Users"),
-        ("ai_monitoring",   "🤖", "AI Monitoring"),
-        ("knowledge_base",  "📚", "Knowledge Base"),
-        ("audit_logs",      "📜", "Audit Logs"),
-        ("settings",        "⚙️",  "Settings"),
+        ("dashboard", "home", "Home"),
+        ("users", "group", "Users"),
+        ("escalations", "priority_high", "Escalations"),
+        ("notifications", "notifications", "Notifications"),
+        ("ai_monitoring", "monitoring", "SI monitoring"),
+        ("knowledge_base", "menu_book", "Knowledge base"),
+        ("audit_logs", "receipt_long", "Audit log"),
+        ("settings", "settings", "Settings"),
     ],
 }
 
 
-# ---------------------------------------------------------------------------
-# Sidebar renderer
-# ---------------------------------------------------------------------------
+def _open(page: str) -> None:
+    st.session_state["current_page"] = page
+    for key in ("selected_complaint", "selected_task", "report_success"):
+        st.session_state.pop(key, None)
+    st.rerun()
 
-def render_sidebar(role: str, user: dict) -> str:
-    """
-    Render the role-aware sidebar navigation.
-    Returns the current page key selected by the user.
-    """
-    nav_items = ROLE_NAV.get(role, [])
-    role_label = ROLE_LABELS.get(role, role.title())
 
-    # Brand + role chip
-    st.sidebar.markdown(
-        f'<div class="sidebar-logo">♻️ SwachhLoop AI</div><div class="sidebar-role-chip">{role_label}</div>',
-        unsafe_allow_html=True,
+def _log_out() -> None:
+    for key in list(st.session_state.keys()):
+        del st.session_state[key]
+    st.rerun()
+
+
+def _start_at_the_top() -> None:
+    """Streamlit keeps the scroll position when the page changes; a new page should start at its top."""
+    shown = [st.session_state.get(k) for k in ("current_page", "selected_complaint", "selected_task", "report_success")]
+    if st.session_state.get("_shown") != shown:
+        st.session_state["_shown"] = shown
+        st.session_state["_page_count"] = st.session_state.get("_page_count", 0) + 1
+    # The changing number makes the browser run the script once per page.
+    run_script(
+        f"<script>/* {st.session_state['_page_count']} */"
+        "parent.document.querySelector('[data-testid=stMain]').scrollTo(0, 0)</script>",
+        height=0,
     )
 
-    # User greeting
-    avatar = user.get('avatar_initials', '?')
-    name = user.get('name', 'User')
-    subtitle = next((user[k] for k in ('ward', 'department') if user.get(k) not in (None, '', '—')), '')
-    st.sidebar.markdown(
-        f'<div style="display:flex;align-items:center;gap:0.6rem;padding:0.6rem 0;margin-bottom:0.5rem;">'
-        f'<div class="avatar">{avatar}</div>'
-        f'<div>'
-        f'<div style="font-weight:600;font-size:0.88rem;color:var(--text-primary);line-height:1.2;">{name}</div>'
-        f'<div style="font-size:0.72rem;color:var(--text-secondary);">{subtitle}</div>'
-        f'</div></div><div class="nav-separator"></div>',
-        unsafe_allow_html=True,
-    )
 
-    # Navigation items
-    current_page = st.session_state.get("current_page", nav_items[0][0] if nav_items else "dashboard")
-
-    for page_key, icon, label in nav_items:
-        is_active = current_page == page_key
-        active_style = (
-            "background:rgba(107,39,55,0.12);color:#6B2737;font-weight:600;"
-            if is_active
-            else "color:#5a5a7a;"
-        )
-        btn_clicked = st.sidebar.button(
-            f"{icon}  {label}",
-            key=f"nav_{page_key}",
-            use_container_width=True,
-        )
-        if btn_clicked:
-            st.session_state["current_page"] = page_key
-            # Clear detail state when switching pages
-            for k in ["selected_complaint", "selected_task", "report_success"]:
-                if k in st.session_state:
-                    del st.session_state[k]
-            st.rerun()
-
-    # Separator + logout
-    st.sidebar.markdown('<div class="nav-separator"></div>', unsafe_allow_html=True)
-    if st.sidebar.button("🚪  Logout", key="sidebar_logout", use_container_width=True):
-        for k in list(st.session_state.keys()):
-            del st.session_state[k]
-        st.rerun()
-
-    st.sidebar.markdown(
-        '<div class="text-muted" style="margin-top:1rem;font-size:0.7rem;">SwachhLoop AI</div>',
-        unsafe_allow_html=True,
-    )
-
-    return current_page
-
-
-# ---------------------------------------------------------------------------
-# Top bar renderer
-# ---------------------------------------------------------------------------
-
-def render_topbar(user: dict, role: str, page_title: str = "") -> None:
-    """Render a glass top bar with brand, page title, and user info."""
+def render_frame(role: str, user: dict) -> None:
+    """Styles, menu and messages around every signed-in page."""
     from frontend.services.api_client import DEMO_MODE, count_unread
 
+    inject_app_css()
+    _start_at_the_top()
     unread = count_unread(role)
-    notif_badge = (
-        f'<span class="badge priority-critical" style="font-size:0.65rem;padding:0.15em 0.5em;">{unread}</span>'
-        if unread > 0
-        else ""
-    )
+    current_page = st.session_state.get("current_page", "dashboard")
+    brand = f'<div class="brand">{logo_html(on_dark=True)}SwachhLoop SI</div>'
 
-    title_html = f'<span style="color:var(--text-muted);font-size:0.85rem;">/ {page_title}</span>' if page_title else ""
-    user_name = user.get("name", "")
-    avatar = user.get("avatar_initials", "?")
+    with st.container(key="rail"):
+        place = next((user[k] for k in ("ward", "department") if user.get(k) not in (None, "", "—")), "")
+        role_line = " · ".join(filter(None, (ROLE_LABELS.get(role, role), place)))
+        html(
+            f'{brand}<div class="me"><div class="avatar">{user.get("avatar_initials", "?")}</div>'
+            f'<div>{user.get("name", "User")}<span>{role_line}</span></div></div>'
+        )
+        for page, icon, label in ROLE_NAV.get(role, []):
+            if page == "notifications" and unread:
+                label = f"{label} ({unread})"
+            kind = "primary" if page == current_page else "secondary"
+            if st.button(label, key=f"nav_{page}", icon=f":material/{icon}:", type=kind):
+                _open(page)
+        if st.button("Log out", key="sidebar_logout", icon=":material/logout:"):
+            _log_out()
 
-    html = (
-        f'<div class="topbar">'
-        f'<div style="display:flex;align-items:center;gap:0.75rem;">'
-        f'<span class="topbar-brand">♻️ SwachhLoop AI</span>{title_html}'
-        f'</div>'
-        f'<div style="display:flex;align-items:center;gap:1.25rem;">'
-        f'<div class="topbar-user">'
-        f'<span style="color:var(--text-muted);font-size:0.78rem;">🔔 Notifications</span>{notif_badge}'
-        f'</div>'
-        f'<div style="display:flex;align-items:center;gap:0.5rem;">'
-        f'<div class="avatar" style="width:30px;height:30px;font-size:0.7rem;">{avatar}</div>'
-        f'<span class="topbar-user">{user_name}</span>'
-        f'</div>'
-        f'</div>'
-        f'</div>'
-    )
-
-    st.markdown(html, unsafe_allow_html=True)
+    with st.container(key="phone_bar"):
+        html(brand)
+        if st.button(str(unread or ""), key="phone_notifications", icon=":material/notifications:", help="Notifications"):
+            _open("notifications")
+        if st.button("", key="phone_logout", icon=":material/logout:", help="Log out"):
+            _log_out()
 
     if DEMO_MODE:
         st.warning("Demo mode: everything shown here is sample data, and nothing you do is saved.")

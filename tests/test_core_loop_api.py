@@ -13,7 +13,7 @@ def auth(token: str) -> dict:
     return {"Authorization": f"Bearer {token}"}
 
 
-async def report(client: AsyncClient, token: str, photo: bytes | None = None, **fields):
+async def report(client: AsyncClient, token: str, photo: bytes | None = make_photo(), **fields):
     data = {"description": "Rubbish beside the road", "location_label": "Kalady Junction", **fields}
     data = {k: v for k, v in data.items() if v is not None}
     files = {"image": ("waste.jpg", photo, "image/jpeg")} if photo is not None else None
@@ -58,6 +58,30 @@ class TestReport:
     async def test_unusable_report_is_rejected(self, client, citizen_token, fields):
         assert (await report(client, citizen_token, **fields)).status_code == 422
 
+    async def test_report_without_a_camera_photo_is_rejected(self, client, citizen_token):
+        missing = await report(client, citizen_token, None)
+        assert missing.status_code == 422 and "with the camera" in missing.json()["detail"]
+        # A photo from the device does not replace the camera photo
+        only_extra = await client.post(
+            "/api/complaints", data={"description": "Rubbish", "location_label": "Kalady"},
+            files={"extra_image": ("old.jpg", make_photo(), "image/jpeg")}, headers=auth(citizen_token),
+        )
+        assert only_extra.status_code == 422
+        assert (await client.get("/api/complaints", headers=auth(citizen_token))).json() == []
+
+    async def test_device_photo_is_kept_apart_from_the_camera_photo(self, client, citizen_token):
+        async def send(extra: bytes):
+            return await client.post(
+                "/api/complaints", data={"description": "Rubbish", "latitude": "10.17", "longitude": "76.44"},
+                files={"image": ("camera.jpg", make_photo(size=(64, 48)), "image/jpeg"), "extra_image": ("old.jpg", extra, "image/jpeg")},
+                headers=auth(citizen_token),
+            )
+
+        saved = (await send(make_photo(size=(30, 20)))).json()
+        for field, size in (("image_url", (64, 48)), ("extra_image_url", (30, 20))):
+            assert Image.open(io.BytesIO((await client.get(saved[field])).content)).size == size
+        assert (await send(b"not a photo")).status_code == 422
+
     @pytest.mark.parametrize("data", [
         b"<script>alert(1)</script>", b"", make_photo()[:400], make_photo(fmt="GIF"),
     ])
@@ -99,13 +123,16 @@ class TestLoop:
         await client.patch(f"/api/tasks/{tid}", json={"status": "IN_PROGRESS"}, headers=auth(cleaner))
         up = await client.post(
             f"/api/tasks/{tid}/evidence",
-            files={"image": ("after.png", make_photo((20, 160, 60), fmt="PNG"), "image/png")},
+            files={
+                "image": ("after.png", make_photo((20, 160, 60), fmt="PNG"), "image/png"),
+                "extra_image": ("more.jpg", make_photo(), "image/jpeg"),
+            },
             headers=auth(cleaner),
         )
         assert up.status_code == 200, up.text
         done = await client.patch(f"/api/tasks/{tid}", json={"status": "COMPLETED"}, headers=auth(cleaner))
         assert done.status_code == 200, done.text
-        assert done.json()["before_image_url"] and done.json()["after_image_url"]
+        assert done.json()["before_image_url"] and done.json()["after_image_url"] and done.json()["after_extra_image_url"]
         return cid, tid
 
     async def test_verified_cleanup_resolves_and_notifies(
@@ -128,7 +155,7 @@ class TestLoop:
         cid, tid = await self._in_verification(client, citizen_token, staff_token, cleaner_token, cleaner_user.id)
         back = await set_status(client, staff_token, cid, "CLEANING")
         assert back.status_code == 200, back.text
-        assert back.json()["after_image_url"] is None
+        assert back.json()["after_image_url"] is None and back.json()["after_extra_image_url"] is None
         assert "RESOLVED" not in back.json()["next_statuses"]
         again = await client.patch(f"/api/tasks/{tid}", json={"status": "COMPLETED"}, headers=auth(cleaner_token))
         assert again.status_code == 409

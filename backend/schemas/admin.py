@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Admin & Stats Schemas
+SwachhLoop SI — Admin & Stats Schemas
 ========================================
 Pydantic response models for /api/admin/* and /api/stats/* endpoints.
 """
@@ -79,6 +79,7 @@ class MunicipalStats(BaseModel):
     verification: int
     resolved: int
     escalated: int
+    overdue: int
     avg_resolution_hours: float | None  # None until a complaint is resolved
     cleaners_available: int
     cleaners_on_task: int

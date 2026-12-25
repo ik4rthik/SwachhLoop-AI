@@ -1,7 +1,11 @@
 """Connection settings and migrations."""
 
+from pathlib import Path
+
 import pytest
+from alembic import command
 from alembic.autogenerate import compare_metadata
+from alembic.config import Config
 from alembic.migration import MigrationContext
 from pydantic import ValidationError
 from sqlalchemy import inspect, text
@@ -9,7 +13,8 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
 from backend.core.config import Settings
-from backend.db.init_db import migrate_database
+from backend.db import init_db
+from backend.db.init_db import FIRST_REVISION, migrate_database
 from backend.db.session import Base, engine_options
 from tests.conftest import TEST_POSTGRES_URL
 
@@ -89,6 +94,36 @@ async def differences_from_models(engine) -> list:
         )
 
 
+def upgrade_to(connection, revision: str) -> None:
+    config = Config()
+    config.set_main_option("script_location", str(Path(init_db.__file__).parent / "migrations"))
+    config.attributes["connection"] = connection
+    command.upgrade(config, revision)
+
+
+async def test_reports_from_before_deadlines_existed(empty_engine):
+    async with empty_engine.begin() as conn:
+        await conn.run_sync(upgrade_to, "0001")
+        await conn.execute(text(
+            "INSERT INTO users (id, email, hashed_password, full_name, role, is_active) "
+            "VALUES (1, 'c@example.com', 'x', 'C', 'CITIZEN', true)"
+        ))
+        for number, state in ((1, "RESOLVED"), (2, "CLEANING")):
+            await conn.execute(text(
+                "INSERT INTO complaints (id, citizen_id, status, priority, updated_at) "
+                f"VALUES ({number}, 1, '{state}', 'LOW', '2026-12-20 10:00:00')"
+            ))
+    await migrate_database(empty_engine)
+    async with empty_engine.connect() as conn:
+        rows = (await conn.execute(text(
+            "SELECT due_at, resolved_at = updated_at, missed_deadlines, reopened_count FROM complaints ORDER BY id"
+        ))).all()
+    # Nothing is suddenly overdue, and finished reports can still be rechecked
+    assert [(due, bool(same), missed, again) for due, same, missed, again in rows] == [
+        (None, True, 0, 0), (None, False, 0, 0)
+    ]
+
+
 async def test_migrations_build_exactly_the_models(empty_engine):
     await migrate_database(empty_engine)
     assert await differences_from_models(empty_engine) == []
@@ -96,7 +131,8 @@ async def test_migrations_build_exactly_the_models(empty_engine):
 
 async def test_database_from_before_migrations_keeps_its_data(empty_engine):
     async with empty_engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(upgrade_to, FIRST_REVISION)
+        await conn.execute(text("DROP TABLE alembic_version"))
         await conn.execute(Base.metadata.tables["users"].insert().values(
             email="old@example.com", hashed_password="x", full_name="Old User", role="CITIZEN",
         ))

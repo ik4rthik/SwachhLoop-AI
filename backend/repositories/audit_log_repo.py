@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Audit Log Repository
+SwachhLoop SI — Audit Log Repository
 =======================================
 Append-only write operations for audit_logs.
 """

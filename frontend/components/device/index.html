@@ -1,0 +1,173 @@
+<!doctype html>
+<!-- The live camera and the current-location button. Python side: ../live.py -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;650&display=swap');
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; padding: 4px; font: 400 14px/1.5 "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #6A424D; background: transparent; }
+.label { margin-bottom: 8px; font-size: 15px; font-weight: 550; color: #2B0A14; }
+.box { display: grid; justify-items: center; gap: 12px; padding: 22px 16px; border: 1.5px dashed rgba(107,39,55,.34); border-radius: 18px; background: rgba(255,255,255,.7); text-align: center; }
+.box.on { padding: 10px 10px 14px; border-style: solid; border-color: rgba(107,39,55,.2); }
+.row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+button { display: inline-flex; align-items: center; gap: 9px; min-height: 46px; padding: 0 22px; border: 1px solid rgba(107,39,55,.4); border-radius: 99px; background: #fff; color: #6B2737; font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+button:hover { background: #FBEFED; }
+button.main { background: #6B2737; border-color: #6B2737; color: #fff; }
+button.main:hover { background: #81324A; }
+button:disabled { opacity: .6; cursor: default; }
+button:focus-visible { outline: 3px solid #E58E93; outline-offset: 2px; }
+svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+video, img { display: block; max-width: 100%; max-height: 460px; border-radius: 12px; background: #2B0A14; }
+.good { font-weight: 600; color: #2C6447; }
+.bad { font-weight: 550; color: #AE1E1E; }
+</style>
+</head>
+<body>
+
+<section id="camera" hidden>
+  <div class="label"></div>
+  <div class="box">
+    <video playsinline muted autoplay hidden></video>
+    <img alt="The photo you took" hidden>
+    <div class="row">
+      <button id="open" class="main"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.6"/></svg><span></span></button>
+      <button id="shoot" class="main" hidden>Take photo</button>
+      <button id="turn" hidden>Switch camera</button>
+      <button id="close" hidden>Cancel</button>
+    </div>
+    <div class="note" role="status"></div>
+  </div>
+</section>
+
+<section id="location" hidden>
+  <div class="label"></div>
+  <div class="box">
+    <div class="row">
+      <button id="find" class="main"><svg viewBox="0 0 24 24"><path d="M12 21s7-6.1 7-11.5A7 7 0 0 0 5 9.5C5 14.9 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg><span>Use my current location</span></button>
+      <button id="forget" hidden>Remove</button>
+    </div>
+    <div class="note" role="status"></div>
+  </div>
+</section>
+
+<script>
+const $ = (selector) => document.querySelector(selector);
+const send = (type, data) => parent.postMessage({ isStreamlitMessage: true, type: "streamlit:" + type, ...data }, "*");
+const setValue = (value) => send("setComponentValue", { value, dataType: "json" });
+const show = (element, visible) => { element.hidden = !visible; };
+const say = (section, text, tone = "") => { const n = $(section + " .note"); n.textContent = text; n.className = "note " + tone; };
+
+let started = false, taken = null, acknowledged = false;
+addEventListener("message", ({ data }) => {
+  if (data.type !== "streamlit:render") return;
+  const { kind, label, saved, max_accuracy } = data.args;
+  if (!started) {
+    started = true;
+    $("#" + kind + " .label").textContent = label;
+    show($("#" + kind), true);
+    kind === "camera" ? startCamera() : startLocation(max_accuracy);
+    new ResizeObserver(() => send("setFrameHeight", { height: Math.ceil(document.body.getBoundingClientRect().height) })).observe(document.body);
+  }
+  // The server has the photo: keep only its number, so that it is not sent
+  // again each time something else on the page changes.
+  if (taken && saved === taken && !acknowledged) { acknowledged = true; setValue({ id: taken }); }
+});
+send("componentReady", { apiVersion: 1 });
+
+function startCamera() {
+  const video = $("video"), photo = $("img"), box = $("#camera .box");
+  const IDLE = "Only a photo taken now is accepted here.";
+  let stream = null, facing = "environment";
+
+  function view(state) {  // "idle", "live" or "taken"
+    show(video, state === "live"); show(photo, state === "taken");
+    show($("#open"), state !== "live"); show($("#shoot"), state === "live"); show($("#close"), state === "live");
+    if (state !== "live") show($("#turn"), false);
+    $("#open").disabled = false;
+    $("#open").classList.toggle("main", state !== "taken");
+    $("#open span").textContent = state === "taken" ? "Take again" : "Open camera";
+    box.classList.toggle("on", state !== "idle");
+  }
+  function stop() {
+    if (stream) stream.getTracks().forEach((track) => { track.onended = null; track.stop(); });
+    stream = null; video.srcObject = null;
+  }
+  async function open() {
+    if (taken) { taken = null; setValue(null); }
+    stop(); view("idle"); $("#open").disabled = true; say("#camera", "Opening the camera…");
+    if (!navigator.mediaDevices?.getUserMedia) {
+      view("idle"); return say("#camera", "This browser cannot open the camera here. Open the website in Chrome or Safari, at its https address.", "bad");
+    }
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: false, video: { facingMode: { ideal: facing }, width: { ideal: 1600 }, height: { ideal: 1200 } },
+      });
+      stream.getVideoTracks()[0].onended = () => { stop(); view("idle"); say("#camera", "The camera was closed. Open it again.", "bad"); };
+      video.srcObject = stream;
+      await video.play();
+    } catch (error) {
+      stop(); view("idle");
+      return say("#camera", {
+        NotAllowedError: "The camera is blocked. Allow the camera for this website in your browser, then try again.",
+        NotFoundError: "No camera was found. Open SwachhLoop on a phone to take the photo.",
+        NotReadableError: "Another app is using the camera. Close it, then try again.",
+      }[error.name] || "The camera could not be opened. Please try again.", "bad");
+    }
+    view("live"); say("#camera", "Show the whole place, then take the photo.");
+    const cameras = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+    show($("#turn"), stream !== null && cameras.filter((d) => d.kind === "videoinput").length > 1);
+  }
+  function shoot() {
+    if (!video.videoWidth) return;
+    const scale = Math.min(1, 1600 / Math.max(video.videoWidth, video.videoHeight));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(video.videoWidth * scale); canvas.height = Math.round(video.videoHeight * scale);
+    canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
+    photo.src = canvas.toDataURL("image/jpeg", 0.85);
+    stop(); view("taken"); say("#camera", "Photo taken.", "good");
+    taken = Date.now() + "-" + Math.random().toString(36).slice(2); acknowledged = false;
+    setValue({ id: taken, photo: photo.src.split(",")[1] });
+  }
+  $("#open").onclick = open;
+  $("#shoot").onclick = shoot;
+  $("#turn").onclick = () => { facing = facing === "environment" ? "user" : "environment"; open(); };
+  $("#close").onclick = () => { stop(); view("idle"); say("#camera", IDLE); };
+  addEventListener("pagehide", stop);
+  view("idle"); say("#camera", IDLE);
+}
+
+function startLocation(maxAccuracy) {
+  const find = $("#find"), forget = $("#forget");
+  const IDLE = "Best when you are standing at the place.";
+  const metres = (m) => m < 1000 ? Math.max(1, Math.round(m)) + " m" : (m / 1000).toFixed(1) + " km";
+
+  function done(found) {
+    find.disabled = false; show(forget, found);
+    find.classList.toggle("main", !found);
+    $("#find span").textContent = found ? "Update my location" : "Use my current location";
+  }
+  function failed(text) { setValue(null); done(false); say("#location", text, "bad"); }
+
+  find.onclick = () => {
+    if (!navigator.geolocation) return failed("This browser cannot share a location. Type the place below.");
+    find.disabled = true; say("#location", "Finding where you are…");
+    navigator.geolocation.getCurrentPosition(({ coords }) => {
+      if (coords.accuracy > maxAccuracy) {
+        return failed("Your device only knows the area (within " + metres(coords.accuracy) + "). Type the place below, or use a phone with GPS.");
+      }
+      done(true); say("#location", "Location added, accurate to about " + metres(coords.accuracy) + ".", "good");
+      setValue({ lat: +coords.latitude.toFixed(6), lon: +coords.longitude.toFixed(6), accuracy: Math.round(coords.accuracy) });
+    }, (error) => failed({
+      1: "Location is blocked. Allow location for this website in your browser, or type the place below.",
+      3: "Finding your location took too long. Try again, or type the place below.",
+    }[error.code] || "Your location is not available. Turn on location on your device, or type the place below."),
+    { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
+  };
+  forget.onclick = () => { setValue(null); done(false); say("#location", IDLE); };
+  done(false); say("#location", IDLE);
+}
+</script>
+</body>
+</html>

@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Frontend API Client
+SwachhLoop SI — Frontend API Client
 =====================================
 All data fetching for the frontend goes through this module.
 
@@ -30,7 +30,8 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 # Configuration
 # ---------------------------------------------------------------------------
-API_BASE_URL = os.environ.get("API_BASE_URL", "http://localhost:8000").rstrip("/")
+# 127.0.0.1, because Windows can need two seconds per request to look up "localhost".
+API_BASE_URL = os.environ.get("API_BASE_URL", "http://127.0.0.1:8000").rstrip("/")
 # Free hosting can take about a minute to wake the backend up.
 _TIMEOUT = httpx.Timeout(75.0, connect=10.0)
 
@@ -182,6 +183,12 @@ def show_photo(image_url: str | None, caption: str, missing: str = "No photo was
         st.warning(f"{caption}: the photo could not be loaded.")
 
 
+def show_extra_photo(image_url: str | None) -> None:
+    """A photo added from the device. Named so nobody takes it for the camera photo."""
+    if image_url:
+        show_photo(image_url, "Added from the person's device")
+
+
 # ---------------------------------------------------------------------------
 # Authentication
 # ---------------------------------------------------------------------------
@@ -226,11 +233,10 @@ def _normalize_user(api_user: dict) -> dict:
         "avatar_initials": _safe(api_user.get("avatar_initials") or _make_initials(name)),
         "ward": _safe(api_user.get("ward")),
         "phone": _safe(api_user.get("phone")),
-        "joined": _fmt_datetime(api_user.get("created_at"))[:10],
+        "joined": _fmt_datetime(api_user.get("created_at")).split(",")[0],
         "employee_id": _safe(api_user.get("employee_id")),
         "department": _safe(api_user.get("department")),
     }
-
 
 def _make_initials(name: str) -> str:
     parts = name.strip().split()
@@ -270,6 +276,16 @@ def get_complaints(citizen_id: str | None = None) -> list[dict]:
     return [_normalize_complaint(c) for c in _load("/api/complaints")]
 
 
+def get_complaints_needing_attention() -> list[dict]:
+    """Open reports that are overdue, reopened, escalated or critical (staff/admin)."""
+    if DEMO_MODE:
+        return [
+            c for c in MOCK_COMPLAINTS
+            if c["status"] == "ESCALATED" or (c["priority"] == "CRITICAL" and c["status"] != "RESOLVED")
+        ]
+    return [_normalize_complaint(c) for c in _load("/api/complaints", {"needs_attention": True})]
+
+
 def get_complaint_by_id(complaint_id: str) -> dict | None:
     if DEMO_MODE:
         return next((c for c in MOCK_COMPLAINTS if c["id"] == complaint_id), None)
@@ -284,10 +300,12 @@ def submit_complaint(
     waste_type: str | None = None,
     latitude: float | None = None,
     longitude: float | None = None,
-    photo: Any = None,
+    photo: Any,
+    extra_photo: Any = None,
 ) -> dict:
     """
-    Submit a waste report. `photo` is a Streamlit upload or None.
+    Submit a waste report. `photo` is from the live camera, `extra_photo` was
+    added from the device.
 
     Arguments are named after the API's form fields, so a misspelt field is an
     error here rather than being dropped without notice.
@@ -300,18 +318,19 @@ def submit_complaint(
         "longitude": longitude,
     }
     data = {name: str(value) for name, value in fields.items() if value not in (None, "")}
-    result = _save("POST", "/api/complaints", data=data, files=_photo_part(photo))
+    result = _save("POST", "/api/complaints", data=data, files=_photo_parts(photo, extra_photo))
     if result["success"]:
         result["complaint_id"] = str(result["data"]["id"])
         result["status"] = result["data"]["status"]
-        result["photo_saved"] = bool(result["data"]["image_url"])
+        result["extra_photo_saved"] = bool(result["data"]["extra_image_url"])
     return result
 
 
-def _photo_part(photo: Any) -> dict | None:
-    if photo is None:
-        return None
-    return {"image": (photo.name, photo.getvalue(), photo.type or "image/jpeg")}
+def _photo_parts(photo: Any, extra_photo: Any = None) -> dict | None:
+    chosen = {"image": photo, "extra_image": extra_photo}
+    return {
+        field: (p.name, p.getvalue(), p.type or "image/jpeg") for field, p in chosen.items() if p is not None
+    } or None
 
 
 def _normalize_complaint(api_complaint: dict) -> dict:
@@ -336,19 +355,49 @@ def _normalize_complaint(api_complaint: dict) -> dict:
         "status": status,
         "reported_at": _fmt_datetime(api_complaint.get("reported_at")),
         "image_url": api_complaint.get("image_url"),
+        "extra_image_url": api_complaint.get("extra_image_url"),
         "after_image_url": api_complaint.get("after_image_url"),
+        "after_extra_image_url": api_complaint.get("after_extra_image_url"),
         "ai_confidence": round(confidence * 100) if confidence is not None else None,
         "ai_reason": (
             "Waste type identified from the photo."
             if confidence is not None
-            else "Suggested from the reporter's own words. No AI model has examined the photo."
+            else "Suggested from the reporter's own words. The photo has not been examined automatically."
         ),
         "assigned_cleaner": _safe(api_complaint.get("assigned_cleaner"), "") or None,
         "completed_at": _fmt_datetime(completed_at),
+        "due_at": _fmt_datetime(api_complaint["due_at"]) if api_complaint.get("due_at") else None,
+        "is_overdue": api_complaint.get("is_overdue", False),
+        "escalated": bool(api_complaint.get("escalated_at")),
+        "missed_deadlines": api_complaint.get("missed_deadlines", 0),
+        "reopened_count": api_complaint.get("reopened_count", 0),
+        "confirmed": bool(api_complaint.get("citizen_confirmed_at")),
+        "can_recheck": api_complaint.get("can_recheck", False),
+        "recheck_until": _fmt_datetime(api_complaint.get("recheck_until")),
+        "rechecks": [
+            {
+                "still_there": r["still_there"],
+                "note": _safe(r.get("note"), ""),
+                "time": _fmt_datetime(r.get("created_at")),
+                "image_url": r.get("image_url"),
+                "extra_image_url": r.get("extra_image_url"),
+                "after_image_url": r.get("after_image_url"),
+            }
+            for r in reversed(api_complaint.get("rechecks", []))
+        ],
+        "higher_authorities": api_complaint.get("higher_authorities", []),
         "next_statuses": api_complaint.get("next_statuses", []),
         "can_assign": api_complaint.get("can_assign", False),
         "timeline": _build_timeline(status),
     }
+
+
+def recheck_complaint(complaint_id: str, still_there: bool, note: str = "", photo: Any = None, extra_photo: Any = None) -> dict:
+    """The citizen's answer after an approved cleanup."""
+    data = {"still_there": str(still_there).lower()}
+    if note.strip():
+        data["note"] = note.strip()
+    return _save("POST", f"/api/complaints/{complaint_id}/recheck", data=data, files=_photo_parts(photo, extra_photo))
 
 
 def assign_complaint(complaint_id: str, cleaner_id: int) -> dict:
@@ -384,7 +433,8 @@ def _fmt_datetime(value: str | None) -> str:
         moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
         if moment.tzinfo is None:  # SQLite returns UTC without saying so
             moment = moment.replace(tzinfo=timezone.utc)
-        return moment.astimezone(KERALA_TIME).strftime("%Y-%m-%d %H:%M")
+        moment = moment.astimezone(KERALA_TIME)
+        return f"{moment.day} {moment:%b %Y}, {moment.hour % 12 or 12}:{moment:%M %p}"
     except ValueError:
         return html.escape(value[:16])
 
@@ -423,9 +473,9 @@ def start_task(task_id: str) -> dict:
     return _save("PATCH", f"/api/tasks/{task_id}", json={"status": "IN_PROGRESS"})
 
 
-def finish_task(task_id: str, photo: Any) -> dict:
-    """Upload the after-photo, then complete the task. Safe to retry."""
-    uploaded = _save("POST", f"/api/tasks/{task_id}/evidence", files=_photo_part(photo))
+def finish_task(task_id: str, photo: Any, extra_photo: Any = None) -> dict:
+    """Send the after-photo, then complete the task. Safe to retry."""
+    uploaded = _save("POST", f"/api/tasks/{task_id}/evidence", files=_photo_parts(photo, extra_photo))
     if not uploaded["success"]:
         return uploaded
     return _save("PATCH", f"/api/tasks/{task_id}", json={"status": "COMPLETED"})
@@ -447,10 +497,13 @@ def _normalize_task(api_task: dict) -> dict:
         "estimated_time": _safe(api_task.get("estimated_time")),
         "reported_at": _fmt_datetime(api_task.get("created_at")),
         "assigned_at": _fmt_datetime(api_task.get("assigned_at")),
+        "due_at": _fmt_datetime(api_task.get("complaint_due_at")),
         "status": api_task["status"],
         "description": _safe(api_task.get("complaint_description")),
         "image_url": api_task.get("before_image_url"),
+        "extra_image_url": api_task.get("before_extra_image_url"),
         "after_image_url": api_task.get("after_image_url"),
+        "after_extra_image_url": api_task.get("after_extra_image_url"),
     }
 
 
@@ -544,7 +597,7 @@ def _normalize_admin_user(api_user: dict) -> dict:
         "role": role_display.get(api_user.get("role", ""), api_user.get("role", "")),
         "ward": _safe(api_user.get("ward")),
         "status": "Active" if api_user.get("is_active", True) else "Inactive",
-        "joined": _fmt_datetime(api_user.get("created_at", "")),
+        "joined": _fmt_datetime(api_user.get("created_at", "")).split(",")[0],
     }
 
 

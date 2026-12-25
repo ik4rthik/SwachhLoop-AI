@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — AI Evaluation Metric Calculations
+SwachhLoop SI — AI Evaluation Metric Calculations
 =================================================
 Calculates standard evaluation metrics without external heavy dependencies:
   - Multi-class Precision, Recall, F1, and Accuracy

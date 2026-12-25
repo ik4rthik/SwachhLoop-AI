@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Cleanup Verifier Service Interface
+SwachhLoop SI — Cleanup Verifier Service Interface
 ===================================================
 Defines the CONTRACT for the cleanup verification AI service.
 

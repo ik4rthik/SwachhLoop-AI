@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Cleanup Verification Service Evaluator
+SwachhLoop SI — Cleanup Verification Service Evaluator
 ======================================================
 Evaluates cleanup verification verdicts, change score calibration,
 and identical-image rejection.

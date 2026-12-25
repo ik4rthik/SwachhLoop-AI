@@ -1,4 +1,4 @@
-# SwachhLoop AI — UI/UX Design System
+# SwachhLoop SI — UI/UX Design System
 
 > **Phase:** 2 — Unified Frontend Prototype  
 > **Last updated:** September 2026
@@ -7,167 +7,62 @@
 
 ## Overview
 
-SwachhLoop AI uses a **glassmorphic design system** built on top of Streamlit. The entire frontend is one application with role-based views, controlled by session state.
+One look for the whole website: a Keralam backwater at dusk in burgundy, with glass panels over it. The public pages (landing, sign-in) show the scene fully. The signed-in pages darken it, so white headings stay readable, and put everything people read or fill in on light glass.
+
+Rules:
+
+- White text on the scene, dark text on light glass. Nothing to read sits directly on a bright part of the picture.
+- One filled burgundy button per panel: the step to take next.
+- Icons only in the menu. No emojis anywhere.
+- Colour carries meaning only for status: green is done, amber is under way, red is late or critical. The words always say it too.
+- Every page fits a phone (from 360 px) and a laptop without sideways scrolling.
 
 ---
 
-## Color System
+## Colours
 
-| Token | Hex | Usage |
-|-------|-----|-------|
-| `--brand` | `#6B2737` | Primary brand · Burgundy wine red |
-| `--brand-light` | `#8B3A4E` | Hover states · Lighter brand |
-| `--brand-dark` | `#4a1825` | Deep brand for emphasis |
-| `--brand-alpha` | `rgba(107,39,55,0.08)` | Glass card background tint |
-| `--success` | `#2d6a4f` | Resolved / environmental states |
-| `--success-light` | `#40916c` | Lighter success accents |
-| `--bg-page` | `#f4f1f0` | Overall page background |
-| `--glass-surface` | `rgba(255,255,255,0.72)` | Card / sidebar glass surface |
-| `--glass-border` | `rgba(255,255,255,0.85)` | Card borders |
-| `--text-primary` | `#1a1a2e` | Main text |
-| `--text-secondary` | `#5a5a7a` | Body / secondary text |
-| `--text-muted` | `#9090a8` | Captions, hints |
+| Name | Value | Use |
+|------|-------|-----|
+| Wine | `#6B2737` | Buttons, links, active items, logo |
+| Ink | `#2B0A14` | Text on light glass |
+| Soft | `#6A424D` | Secondary text on light glass |
+| Good | `#2C6447` | Resolved, completed, active |
+| Warn | `#8A4708` | Assigned, cleaning, high priority |
+| Bad | `#AE1E1E` | Overdue, escalated, critical |
 
-### Status Colors
-
-| Priority / Status | Color | Usage |
-|-------------------|-------|-------|
-| CRITICAL | `#c62828` | Immediate action required |
-| HIGH | `#e65100` | Urgent |
-| MEDIUM | `#f57f17` | Normal priority |
-| LOW / RESOLVED | `#2d6a4f` | Green — completed / safe |
+The font is Inter, with the system font for Malayalam.
 
 ---
 
-## Typography
+## Where Things Are
 
-| Role | Font | Weight | Size |
-|------|------|--------|------|
-| Page titles | Outfit | 700 | 1.8rem |
-| Section titles | Outfit | 600 | 1.1rem |
-| KPI values | Outfit | 700 | 2rem |
-| Body | Inter | 400 | 0.88rem |
-| Labels | Inter | 500–600 | 0.78–0.85rem |
-| Captions | Inter | 400 | 0.72rem |
-| Code / IDs | Monospace | 400 | 0.82em |
+| File | What it does |
+|------|--------------|
+| `frontend/components/design_system.py` | `BASE_CSS` for every page, `APP_CSS` for the signed-in pages, and `html()` |
+| `frontend/components/public_design.py` | Styles of the landing and sign-in pages |
+| `frontend/components/layout.py` | The menu: a glass rail on laptops, a bar at the bottom below 1000 px |
+| `frontend/components/cards.py` | `page_header`, `section`, `card`, `facts`, `stats`, `table`, `complaint_card`, `task_card`, `profile` |
+| `frontend/components/badges.py` | Status and priority labels |
+| `frontend/components/timeline.py` | Progress of one report |
+| `frontend/components/map_widget.py` | Schematic map (positions are real, streets are not drawn) |
+| `frontend/components/follow_up.py` | Deadline, higher authorities, citizen's checks |
+| `frontend/components/live.py`, `device/index.html` | Live camera photo, optional photo from the device, current location |
+| `frontend/components/logo.py`, `scripts/draw_logo.py` | The logo |
 
----
-
-## Glass Effect System
-
-All glass surfaces use:
-```css
-background: rgba(255, 255, 255, 0.72);
-backdrop-filter: blur(16px);
-border: 1px solid rgba(255, 255, 255, 0.85);
-border-radius: 20px;
-box-shadow: 0 4px 24px rgba(107,39,55,0.07), 0 1px 6px rgba(0,0,0,0.04);
-```
-
-Hover state:
-```css
-box-shadow: 0 8px 40px rgba(107,39,55,0.10), 0 2px 12px rgba(0,0,0,0.06);
-transform: translateY(-1px);
-```
+Pages in `frontend/pages/` are built from these blocks and contain no colours of their own. Widgets that belong together go in `st.container(key="panel_…")`, which `APP_CSS` turns into a glass panel.
 
 ---
 
-## Component System
+## Menu per Role
 
-All components are in `frontend/components/`.
+| Role | Pages |
+|------|-------|
+| Citizen | Home, Report waste, My reports, Nearby, Awareness, Notifications, Profile |
+| Cleaner | Home, My tasks, Map, History, Notifications, Profile |
+| Municipal staff | Home, Complaints, Waste map, Tasks, Escalations, Analytics, Notifications, Profile |
+| Admin | Home, Users, Escalations, Notifications, SI monitoring, Knowledge base, Audit log, Settings |
 
-### `design_system.py`
-- `inject_css()` — injects all global CSS tokens, component styles, and utility classes.
-
-### `layout.py`
-- `render_sidebar(role, user)` — role-aware sidebar. Returns current page key.
-- `render_topbar(user, role, page_title)` — glass top navigation bar with brand + user info.
-
-### `cards.py`
-- `stat_card(label, value, icon, variant, delta)` — KPI metric glass card. Variants: `default`, `brand`, `success`, `critical`, `warning`.
-- `complaint_card(complaint, show_action, action_label)` — complaint list item. Returns True if action clicked.
-- `task_card(task)` — cleaner task card with priority color border. Returns True if view button clicked.
-- `ai_assessment_card(waste_type, confidence, priority, reason)` — AI analysis result block.
-
-### `badges.py`
-- `status_badge_html(status)` → HTML string
-- `priority_badge_html(priority)` → HTML string
-- `render_status_badge(status)` — renders via `st.markdown`
-- `render_priority_badge(priority)` — renders via `st.markdown`
-- `render_badge_row(status, priority)` — both side by side
-
-### `timeline.py`
-- `render_timeline(steps)` — vertical status timeline.
-  - `steps`: list of `{step, done, time}` dicts.
-
-### `map_widget.py`
-- `render_map(markers, height, title, show_legend)` — prototype SVG map with markers.
-  - `markers`: list of `{lat, lon, type, label}` dicts.
-  - Phase 3/4: replace internals with Folium/Leaflet.
-
-### `notifications_widget.py`
-- `render_notifications(notifications, role)` — renders unread + read notification cards.
-
----
-
-## Role-Based Navigation
-
-Navigation is implemented via `st.session_state["current_page"]` and Streamlit buttons. No router library needed.
-
-| Role | Nav Items |
-|------|-----------|
-| Citizen | Dashboard, Report Waste, My Complaints, Nearby Issues, Awareness, Notifications, Profile |
-| Cleaner | Dashboard, My Tasks, Map, Task History, Notifications, Profile |
-| Municipal Staff | Dashboard, Complaints, Waste Map, Tasks, Escalations, Analytics, Notifications, Profile |
-| Admin | Dashboard, Users, AI Monitoring, Knowledge Base, Audit Logs, Settings |
-
----
-
-## Page Structure
-
-```
-app.py
-├── Landing (public — no sidebar)
-├── Login (public — no sidebar)
-└── App (authenticated)
-    ├── Sidebar (role-aware)
-    ├── Top Bar (glass)
-    └── Pages (per role)
-        ├── citizen.py
-        │   ├── dashboard
-        │   ├── report_waste
-        │   ├── my_complaints
-        │   ├── [complaint_detail] (via session state)
-        │   ├── nearby_issues
-        │   ├── awareness
-        │   ├── notifications
-        │   └── profile
-        ├── cleaner.py
-        │   ├── dashboard
-        │   ├── my_tasks
-        │   ├── [task_detail] (via session state)
-        │   ├── map
-        │   ├── task_history
-        │   ├── notifications
-        │   └── profile
-        ├── municipal_staff.py
-        │   ├── dashboard
-        │   ├── complaints
-        │   ├── [complaint_detail] (via session state)
-        │   ├── waste_map
-        │   ├── tasks
-        │   ├── escalations
-        │   ├── analytics
-        │   ├── notifications
-        │   └── profile
-        └── admin.py
-            ├── dashboard
-            ├── users
-            ├── ai_monitoring
-            ├── knowledge_base
-            ├── audit_logs
-            └── settings
-```
+On phones, notifications and logging out are at the top right.
 
 ---
 
@@ -190,70 +85,11 @@ All prototype data lives in `frontend/data/mock_data.py`.
 
 ---
 
-## Future API Integration Boundaries
+## Data
 
-All data access goes through `frontend/services/api_client.py`.
+Pages get all data from `frontend/services/api_client.py`, which calls the backend (`API_BASE_URL`) with the signed-in person's token and escapes everything people wrote. The sample data above is used only when demo mode is switched on, and every page then says so.
 
-**To connect Phase 3 real API**, replace each function body:
-
-```python
-# Phase 2 (current):
-def get_complaints(citizen_id=None):
-    return [c for c in MOCK_COMPLAINTS if ...]
-
-# Phase 3 replacement:
-def get_complaints(citizen_id=None):
-    async with httpx.AsyncClient() as client:
-        resp = await client.get(f"{API_BASE_URL}/complaints", params={"citizen_id": citizen_id})
-        return resp.json()
-```
-
-Page components import from `api_client` only — they never touch mock data directly.
-
-### API Endpoint Mapping
-
-| Function | Phase 3 Backend Endpoint |
-|----------|--------------------------|
-| `authenticate_user()` | `POST /auth/login` |
-| `get_complaints()` | `GET /complaints` |
-| `get_complaint_by_id()` | `GET /complaints/{id}` |
-| `submit_complaint()` | `POST /complaints` |
-| `get_tasks()` | `GET /tasks` |
-| `update_task_status()` | `PATCH /tasks/{id}` |
-| `get_notifications()` | `GET /notifications` |
-| `get_map_markers()` | `GET /complaints/map-markers` |
-| `get_awareness_content()` | `GET /awareness` |
-| `get_all_users()` | `GET /admin/users` |
-| `get_system_health()` | `GET /admin/health` |
-| `get_audit_log()` | `GET /admin/audit-log` |
-| `check_backend_health()` | `GET /health` (real — already implemented) |
-
----
-
-## Map Integration Path
-
-Phase 2 uses an SVG placeholder map (`map_widget.py`).
-
-Phase 3/4 upgrade:
-```python
-# Replace render_map() body with:
-import folium
-from streamlit_folium import st_folium
-
-m = folium.Map(location=[10.527, 76.214], zoom_start=13)
-for marker in markers:
-    color = MARKER_COLORS.get(marker["type"], "gray")
-    folium.CircleMarker(
-        location=[marker["lat"], marker["lon"]],
-        radius=12,
-        color=color,
-        fill=True,
-        popup=marker["label"],
-    ).add_to(m)
-st_folium(m, height=height)
-```
-
-Add to `requirements.txt`: `folium`, `streamlit-folium`.
+The map is schematic: it places reports by their real GPS position but draws no streets. A street map (for example with Folium and OpenStreetMap) would replace the body of `render_map()`.
 
 ---
 

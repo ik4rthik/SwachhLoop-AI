@@ -1,5 +1,5 @@
 # ============================================================
-# SwachhLoop AI — Development Dependencies
+# SwachhLoop SI — Development Dependencies
 # ============================================================
 # Install with: pip install -r requirements-dev.txt
 # (Also install requirements.txt first)

@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Database Session
+SwachhLoop SI — Database Session
 ==================================
 Sets up the async SQLAlchemy engine and session factory.
 

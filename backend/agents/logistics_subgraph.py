@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Collection & Route Optimization Subgraph
+SwachhLoop SI — Collection & Route Optimization Subgraph
 ========================================================
 Specialized LangGraph workflow for receiving civic waste tasks, sorting
 by urgency and location, computing optimal collection paths, and validating feasibility.

@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Task Repository
+SwachhLoop SI — Task Repository
 ==================================
 All database operations for cleaning_tasks.
 """
@@ -86,6 +86,7 @@ async def reopen_task(db: AsyncSession, task: CleaningTask) -> None:
     """Send finished work back to the same cleaner, discarding the old proof."""
     task.status = TaskStatus.IN_PROGRESS
     task.after_image_url = None
+    task.after_extra_image_url = None
     task.completed_at = None
     await db.flush()
     await db.refresh(task)
@@ -100,18 +101,20 @@ async def reassign_task(
     task.assigned_at = datetime.now(timezone.utc)
     task.status = TaskStatus.PENDING
     task.after_image_url = None
+    task.after_extra_image_url = None
     task.completed_at = None
     await db.flush()
     await db.refresh(task)
 
 
 async def update_task_after_image(
-    db: AsyncSession, task_id: int, after_image_url: str
+    db: AsyncSession, task_id: int, after_image_url: str, after_extra_image_url: str | None = None
 ) -> CleaningTask | None:
     task = await get_task_by_id(db, task_id, load_complaint=False)
     if task is None:
         return None
     task.after_image_url = after_image_url
+    task.after_extra_image_url = after_extra_image_url
     await db.flush()
     await db.refresh(task)
     return task

@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — AuditLog ORM Model
+SwachhLoop SI — AuditLog ORM Model
 =====================================
 Immutable append-only log of significant system actions.
 """

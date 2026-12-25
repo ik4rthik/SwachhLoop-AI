@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Authentication Routes
+SwachhLoop SI — Authentication Routes
 ========================================
 Endpoints:
     POST /api/auth/register  — create a new account

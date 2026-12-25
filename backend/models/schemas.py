@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Shared Pydantic Schemas
+SwachhLoop SI — Shared Pydantic Schemas
 ========================================
 These are the common request/response models used across the API.
 Domain-specific models (complaints, routes, etc.) will be added

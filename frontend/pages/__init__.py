@@ -1,3 +1,3 @@
 """
-SwachhLoop AI — Frontend Pages Package
+SwachhLoop SI — Frontend Pages Package
 """

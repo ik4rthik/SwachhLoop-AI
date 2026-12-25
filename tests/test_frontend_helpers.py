@@ -51,4 +51,4 @@ def test_directions_use_gps_or_the_original_address():
 
 @pytest.mark.parametrize("value", ["2026-01-01T20:00:00", "2026-01-01T20:00:00Z", "2026-01-02T01:30:00+05:30"])
 def test_times_are_shown_in_kerala_time(value):
-    assert _fmt_datetime(value) == "2026-01-02 01:30"
+    assert _fmt_datetime(value) == "2 Jan 2026, 1:30 AM"

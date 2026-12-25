@@ -57,7 +57,7 @@ Checked in December 2026; see [supabase.com/pricing](https://supabase.com/pricin
 After editing a model:
 
 ```bash
-alembic revision --autogenerate --rev-id 0002 -m "what changed"
+alembic revision --autogenerate --rev-id 0004 -m "what changed"
 ```
 
 Read the generated file in `backend/db/migrations/versions/`, run the tests and commit it.

@@ -1,4 +1,4 @@
-# SwachhLoop AI — Architecture Overview
+# SwachhLoop SI — Architecture Overview
 
 > **Version:** Phase 1 Foundation  
 > **Last updated:** September 2026
@@ -7,7 +7,7 @@
 
 ## System Overview
 
-SwachhLoop AI is an autonomous multi-agent system for closed-loop smart civic waste management. Citizens report waste issues via a web interface; AI agents classify, route, and verify cleanup; municipal staff oversee the entire pipeline.
+SwachhLoop SI is an autonomous multi-agent system for closed-loop smart civic waste management. Citizens report waste issues via a web interface; AI agents classify, route, and verify cleanup; municipal staff oversee the entire pipeline.
 
 ---
 

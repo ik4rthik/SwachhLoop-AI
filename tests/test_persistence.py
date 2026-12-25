@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Database Persistence Across Restarts Test
+SwachhLoop SI — Database Persistence Across Restarts Test
 ===========================================================
 Tests:
   Verifies that relational database records (users, complaints, tasks,

@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Complaint Tests
+SwachhLoop SI — Complaint Tests
 ===================================
 Tests:
   1. Complaint creation (citizen)
@@ -13,12 +13,14 @@ Tests:
 import pytest
 from httpx import AsyncClient
 
+from tests.helpers import photo_file
+
 pytestmark = pytest.mark.asyncio
 
 
 class TestComplaintCreate:
     async def test_citizen_can_submit_complaint(self, client: AsyncClient, citizen_token):
-        """Citizen can submit a complaint without an image."""
+        """Citizen can submit a complaint."""
         resp = await client.post(
             "/api/complaints",
             data={
@@ -30,6 +32,7 @@ class TestComplaintCreate:
                 "waste_type": "Plastic Waste",
                 "priority": "HIGH",
             },
+            files=photo_file(),
             headers={"Authorization": f"Bearer {citizen_token}"},
         )
         assert resp.status_code == 201, resp.text
@@ -44,6 +47,7 @@ class TestComplaintCreate:
         resp = await client.post(
             "/api/complaints",
             data={"title": "Unauthorized", "priority": "LOW", "location_label": "Kalady Junction"},
+            files=photo_file(),
         )
         assert resp.status_code == 401
 
@@ -52,6 +56,7 @@ class TestComplaintCreate:
         resp = await client.post(
             "/api/complaints",
             data={"title": "Bad Priority", "priority": "EXTREME", "location_label": "Kalady Junction"},
+            files=photo_file(),
             headers={"Authorization": f"Bearer {citizen_token}"},
         )
         assert resp.status_code == 422
@@ -66,6 +71,7 @@ class TestComplaintRetrieval:
         await client.post(
             "/api/complaints",
             data={"title": "My Complaint", "priority": "MEDIUM", "location_label": "Kalady Junction"},
+            files=photo_file(),
             headers={"Authorization": f"Bearer {citizen_token}"},
         )
 
@@ -89,6 +95,7 @@ class TestComplaintRetrieval:
         await client.post(
             "/api/complaints",
             data={"title": "Staff View Test", "priority": "LOW", "location_label": "Kalady Junction"},
+            files=photo_file(),
             headers={"Authorization": f"Bearer {citizen_token}"},
         )
 
@@ -105,6 +112,7 @@ class TestComplaintRetrieval:
         create_resp = await client.post(
             "/api/complaints",
             data={"title": "Retrieve By ID", "priority": "LOW", "location_label": "Kalady Junction"},
+            files=photo_file(),
             headers={"Authorization": f"Bearer {citizen_token}"},
         )
         assert create_resp.status_code == 201
@@ -142,6 +150,7 @@ class TestComplaintOwnership:
         create = await client.post(
             "/api/complaints",
             data={"title": "Citizen B Complaint", "priority": "LOW", "location_label": "Kalady Junction"},
+            files=photo_file(),
             headers={"Authorization": f"Bearer {citizen_b_token}"},
         )
         assert create.status_code == 201
@@ -161,6 +170,7 @@ class TestComplaintOwnership:
         create = await client.post(
             "/api/complaints",
             data={"title": "Unassigned to Cleaner", "priority": "LOW", "location_label": "Kalady Junction"},
+            files=photo_file(),
             headers={"Authorization": f"Bearer {citizen_token}"},
         )
         complaint_id = create.json()["id"]
@@ -178,6 +188,7 @@ class TestComplaintOwnership:
         create = await client.post(
             "/api/complaints",
             data={"title": "Assigned to Cleaner", "priority": "HIGH", "location_label": "Kalady Junction"},
+            files=photo_file(),
             headers={"Authorization": f"Bearer {citizen_token}"},
         )
         complaint_id = create.json()["id"]
@@ -217,6 +228,7 @@ class TestComplaintStatusUpdate:
         create = await client.post(
             "/api/complaints",
             data={"title": "Status Update Test", "priority": "MEDIUM", "location_label": "Kalady Junction"},
+            files=photo_file(),
             headers={"Authorization": f"Bearer {citizen_token}"},
         )
         complaint_id = create.json()["id"]
@@ -235,6 +247,7 @@ class TestComplaintStatusUpdate:
         create = await client.post(
             "/api/complaints",
             data={"title": "No Status Change", "priority": "LOW", "location_label": "Kalady Junction"},
+            files=photo_file(),
             headers={"Authorization": f"Bearer {citizen_token}"},
         )
         complaint_id = create.json()["id"]

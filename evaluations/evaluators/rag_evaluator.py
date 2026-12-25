@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Civic RAG Knowledge Service Evaluator
+SwachhLoop SI — Civic RAG Knowledge Service Evaluator
 =====================================================
 Evaluates bilingual (EN/ML) knowledge retrieval, answer groundedness,
 citation accuracy, and fallback on out-of-domain / adversarial queries.
