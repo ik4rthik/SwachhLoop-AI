@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — FastAPI Application Entry Point
+SwachhLoop SI — FastAPI Application Entry Point
 ================================================
 Phase 3: Full backend with authentication, database, and all API routes.
 
@@ -20,6 +20,7 @@ Architecture:
     backend/db/           ← Database session & ORM models
 """
 
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 
@@ -65,9 +66,13 @@ async def lifespan(app: FastAPI):
     logger.info("Database ready.")
     await storage.prepare()
 
+    from backend.services.follow_up import watch_deadlines
+    deadline_watch = asyncio.create_task(watch_deadlines())
+
     yield
 
     # --- SHUTDOWN ---
+    deadline_watch.cancel()
     logger.info(f"{settings.app_name} shutting down.")
 
 
@@ -78,7 +83,7 @@ app = FastAPI(
     title=settings.app_name,
     version=settings.app_version,
     description=(
-        "SwachhLoop AI — Autonomous Multi-Agent System for Closed-Loop "
+        "SwachhLoop SI — Autonomous Multi-Agent System for Closed-Loop "
         "Smart Civic Waste Management. Backend REST API.\n\n"
         "Phase 3: Real authentication, database, and full API."
     ),
@@ -165,7 +170,7 @@ async def root() -> dict:
     return {
         "message": f"Welcome to {settings.app_name} API",
         "version": settings.app_version,
-        "phase": "Phase 4 — AI Services & LangGraph Multi-Agent Integration",
+        "phase": "Phase 4 — SI Services & LangGraph Multi-Agent Integration",
         "docs": "/docs",
         "health": "/health",
     }

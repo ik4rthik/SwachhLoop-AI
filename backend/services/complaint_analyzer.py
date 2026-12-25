@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Complaint Analyzer Service Interface
+SwachhLoop SI — Complaint Analyzer Service Interface
 ======================================================
 Defines the CONTRACT for the NLP/LLM complaint analysis service.
 

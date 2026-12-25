@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Master AI Evaluation Suite Runner
+SwachhLoop SI — Master AI Evaluation Suite Runner
 =================================================
 Phase 5: Reproducible offline evaluation suite for all AI services & agent workflows.
 
@@ -99,9 +99,9 @@ async def run_all_evaluations(
 
     report: dict[str, Any] = {
         "report_metadata": {
-            "title": "SwachhLoop AI — Phase 5 Offline AI Evaluation Report",
+            "title": "SwachhLoop SI — Phase 5 Offline AI Evaluation Report",
             "timestamp": datetime.now(timezone.utc).isoformat(),
-            "target_system": "SwachhLoop AI (SwachhNavigator)",
+            "target_system": "SwachhLoop SI (SwachhNavigator)",
             "jurisdiction": "Kalady Grama Panchayat, Kerala",
             "evaluation_mode": "deterministic_offline_fixtures",
             "paid_apis_called": False,
@@ -128,7 +128,7 @@ async def run_all_evaluations(
 
 
 def main():
-    parser = argparse.ArgumentParser(description="SwachhLoop AI Evaluation Suite Runner")
+    parser = argparse.ArgumentParser(description="SwachhLoop SI Evaluation Suite Runner")
     parser.add_argument(
         "--output",
         default="evaluations/reports/evaluation_report.json",

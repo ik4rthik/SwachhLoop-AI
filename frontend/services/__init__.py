@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Frontend Services Package
+SwachhLoop SI — Frontend Services Package
 ==========================================
 API boundary layer for the frontend.
 Phase 2: Returns mock data.

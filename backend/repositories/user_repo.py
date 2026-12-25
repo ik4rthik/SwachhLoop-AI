@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — User Repository
+SwachhLoop SI — User Repository
 ==================================
 All database operations related to the users table.
 """

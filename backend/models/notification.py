@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Notification ORM Model
+SwachhLoop SI — Notification ORM Model
 ========================================
 SQLAlchemy model for the notifications table.
 """

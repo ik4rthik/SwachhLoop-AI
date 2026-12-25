@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Complaint Processing Subgraph
+SwachhLoop SI — Complaint Processing Subgraph
 =============================================
 Specialized LangGraph workflow for complaint intake, computer vision waste
 detection, NLP text analysis, validation, and priority assignment.

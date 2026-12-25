@@ -1,4 +1,4 @@
-# SwachhLoop AI — Phase 4 AI Services & LangGraph Multi-Agent Documentation
+# SwachhLoop SI — Phase 4 AI Services & LangGraph Multi-Agent Documentation
 
 > Phase 4: AI Services & Hierarchical LangGraph Multi-Agent Integration  
 > Focus Area: Kalady Grama Panchayat, Kerala
@@ -7,7 +7,7 @@
 
 ## 1. Overview
 
-Phase 4 elevates SwachhLoop AI from a civic complaint tracker into an autonomous, closed-loop multi-agent system. It integrates:
+Phase 4 elevates SwachhLoop SI from a civic complaint tracker into an autonomous, closed-loop multi-agent system. It integrates:
 - **Modular AI Services** for waste detection, complaint NLP analysis, route optimization, cleanup verification, and civic knowledge retrieval (RAG).
 - **Hierarchical Multi-Agent Architecture** built with **LangGraph**, coordinating specialized subgraphs with typed state, policy governance, and human review gates.
 - **FastAPI Endpoints** (`/api/ai/*`) secured with Phase 3 role-based access control (RBAC).

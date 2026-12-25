@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Stats Routes
+SwachhLoop SI — Stats Routes
 ================================
 Endpoints:
     GET /api/stats/municipal — dashboard stats for municipal staff and admin
@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.api.dependencies import require_staff_or_admin
 from backend.db.session import get_db
 from backend.models.user import User, UserRole
-from backend.repositories.complaint_repo import get_average_cleanup_hours, get_complaint_counts_by_status
+from backend.repositories.complaint_repo import count_overdue, get_average_cleanup_hours, get_complaint_counts_by_status
 from backend.repositories.user_repo import get_users_by_role
 from backend.schemas.admin import MunicipalStats
 
@@ -47,6 +47,7 @@ async def municipal_stats(
         verification=counts.get("VERIFICATION", 0),
         resolved=counts.get("RESOLVED", 0),
         escalated=counts.get("ESCALATED", 0),
+        overdue=await count_overdue(db),
         avg_resolution_hours=await get_average_cleanup_hours(db),
         cleaners_available=len(cleaners) - len(active_cleaner_ids),
         cleaners_on_task=len(active_cleaner_ids),

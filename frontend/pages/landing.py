@@ -1,143 +1,120 @@
 """
-SwachhLoop AI — Landing Page
+SwachhLoop SI — Landing Page
 ===============================
 Public-facing landing page. No authentication required.
+Its look is in frontend/components/public_design.py.
 """
+
+import html as escaping
+import os
 
 import streamlit as st
 
+from backend.services.authorities import HIGHER_AUTHORITIES
+from frontend.components.logo import logo_html
+from frontend.components.public_design import LANDING_CSS, html, open_public_page
+from frontend.components.terms import show_terms
+
+STEPS = [
+    ("Report", "Take a photo and add the place."),
+    ("Assign", "Staff check it and send a cleaner."),
+    ("Clean", "The cleaner adds an after photo."),
+    ("Approve", "Staff compare both photos and tell you."),
+]
+
+# The defaults in backend/core/config.py. Change both together.
+TIMES = [
+    ("12 hours", "to clean up after you report."),
+    ("48 hours", "for a dead animal."),
+    ("7 days", "to reopen a report if the waste is still there."),
+]
+
+ROLES = [
+    ("Citizen", "citizen"),
+    ("Cleaner", "cleaner"),
+    ("Municipal staff", "municipal_staff"),
+    ("Admin", "admin"),
+]
+
+LINKS = '<nav><a href="#how">How it works</a><a href="#late">Deadlines</a><a href="#contact">Contact</a></nav>'
+
 
 def render() -> None:
-    """Render the SwachhLoop AI landing page."""
+    """Render the SwachhLoop SI landing page."""
+    if open_public_page(LANDING_CSS, "Sign in", "landing_top_login_btn", LINKS):
+        _go_to_login()
 
-    # ── Top Bar ───────────────────────────────────────────────────────────
-    top_col1, top_col2 = st.columns([5, 1])
-    with top_col1:
-        st.markdown(
-            '<div style="font-family:\'Outfit\',sans-serif;font-size:1.35rem;font-weight:700;color:#6B2737;padding-top:0.4rem;">♻️ SwachhLoop AI</div>',
-            unsafe_allow_html=True,
+    with st.container(key="land_hero"):
+        html(
+            '<div class="hero"><div class="pub-h" role="heading" aria-level="1">Report waste.<br>See it cleaned.</div>'
+            "<p>Send a photo and follow it until the place is clean. For all of Keralam.</p></div>"
         )
-    with top_col2:
-        if st.button("Sign In →", key="landing_top_login_btn", type="primary", use_container_width=True):
-            st.session_state["current_page_root"] = "login"
-            st.rerun()
-
-    st.markdown("<br>", unsafe_allow_html=True)
-
-    # ── Hero Section ──────────────────────────────────────────────────────
-    st.markdown(
-        """
-        <div class="hero-section">
-            <div style="display:inline-flex;align-items:center;gap:0.5rem;
-                        background:rgba(107,39,55,0.08);border:1px solid rgba(107,39,55,0.2);
-                        border-radius:9999px;padding:0.3em 1em;margin-bottom:1.5rem;
-                        font-size:0.78rem;font-weight:600;color:#6B2737;letter-spacing:0.04em;">
-                ♻️ &nbsp; Closed-Loop Civic Waste Management
+        if st.button("Report waste", key="landing_report_btn"):
+            _go_to_login("citizen")
+        html(
+            """
+            <div class="glass light track" role="img" aria-label="Example of a report being cleaned">
+            <div class="track-top"><div><b>Bags near the bus stand</b><span>Example report, Ward 7</span></div>
+            <div><b>Due by 6:30 pm</b><span>Cleaner is on site</span></div></div>
+            <ol class="stages"><li class="done">Reported</li><li class="done">Assigned</li><li class="now">Cleaning</li><li>Approved</li></ol>
             </div>
-            <h1 class="hero-title">
-                Smarter Waste<br>for <span>Cleaner Communities</span>
-            </h1>
-            <p class="hero-subtitle">
-                SwachhLoop AI closes the loop on civic waste management —
-                from citizen reporting through staff validation,
-                assignment to a cleaner, and verified resolution.
-            </p>
-        </div>
-        """,
-        unsafe_allow_html=True,
+            """
+        )
+
+    steps = "".join(f"<li><b>{name}</b>{line}</li>" for name, line in STEPS)
+    html(
+        '<section class="glass light band rise" id="how"><div class="pub-h" role="heading" aria-level="2">'
+        f'From photo to clean.</div><ol class="steps">{steps}</ol></section>'
+    )
+    times = "".join(f"<div><b>{time}</b><span>{line}</span></div>" for time, line in TIMES)
+    html(
+        '<section class="glass dark band rise" id="late"><div class="pub-h" role="heading" aria-level="2">'
+        f'Every report has a deadline.</div><div class="times">{times}</div>'
+        '<p class="late">If it is late, senior officers are told and you get the numbers to contact higher authorities.</p></section>'
     )
 
-    # ── CTA Buttons ───────────────────────────────────────────────────────
-    col1, col2, col3 = st.columns([2, 1, 1, ])
-    with col2:
-        if st.button("📸  Report Waste", type="primary", use_container_width=True):
-            st.session_state["goto_login"] = True
-            st.session_state["login_hint"] = "citizen"
-            st.rerun()
-    with col3:
-        if st.button("🔐  Sign In", use_container_width=True):
-            st.session_state["current_page_root"] = "login"
-            st.rerun()
+    with st.container(key="land_roles"):
+        html('<div class="pub-h roles-h" role="heading" aria-level="2">Sign in as</div>')
+        with st.container(key="land_role_row"):
+            for label, role in ROLES:
+                if st.button(label, key=f"role_cta_{role}"):
+                    _go_to_login(role)
 
-    st.markdown("<br>", unsafe_allow_html=True)
+    with st.container(key="land_foot"):
+        html(_footer())
+        with st.container(key="land_legal"):
+            html("<p>© 2026 SwachhLoop SI (Super Intelligence), Keralam</p>")
+            if st.button("Terms and privacy", key="landing_terms_btn"):
+                show_terms()
 
-    # ── Closed-loop concept strip ─────────────────────────────────────────
-    st.markdown(
-        """
-        <div style="display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:0.4rem;margin:0.5rem 0 2rem;padding:1rem;">
-            <span class="loop-step">📋 Report</span>
-            <span class="loop-arrow">→</span>
-            <span class="loop-step">✅ Validate</span>
-            <span class="loop-arrow">→</span>
-            <span class="loop-step">👷 Assign</span>
-            <span class="loop-arrow">→</span>
-            <span class="loop-step">🧹 Collect</span>
-            <span class="loop-arrow">→</span>
-            <span class="loop-step">🔍 Verify</span>
-            <span class="loop-arrow">→</span>
-            <span class="loop-step">🎉 Resolve</span>
-        </div>
-        """,
-        unsafe_allow_html=True,
+
+def _footer() -> str:
+    helplines = "".join(
+        f'<div><a href="{c.link}" target="_blank" rel="noopener">{c.channel} {c.number}</a><span>{c.name}</span></div>'
+        for c in HIGHER_AUTHORITIES
     )
+    return f"""
+        <section class="foot" id="contact">
+        <div><div class="brand">{logo_html()}SwachhLoop SI</div>
+        <p>A student project for a cleaner Keralam. Not a government website.</p>{_own_contact()}</div>
+        <div class="links"><strong>Explore</strong><a href="#how">How it works</a><a href="#late">Deadlines</a></div>
+        <div><strong>Public helplines</strong><div class="lines">{helplines}</div></div>
+        </section>
+    """
 
-    # ── Feature Cards ─────────────────────────────────────────────────────
-    st.markdown('<div class="section-title" style="text-align:center;font-size:1.3rem;">How SwachhLoop AI Works</div>', unsafe_allow_html=True)
-    st.markdown("<br>", unsafe_allow_html=True)
 
-    fc1, fc2, fc3, fc4 = st.columns(4)
+def _own_contact() -> str:
+    """The project's own email and phone, shown only when they are configured."""
+    email = escaping.escape(os.environ.get("CONTACT_EMAIL", "").strip())
+    phone = escaping.escape(os.environ.get("CONTACT_PHONE", "").strip())
+    links = [f'<a href="mailto:{email}">{email}</a>'] if email else []
+    if phone:
+        links.append(f'<a href="tel:{phone.replace(" ", "")}">{phone}</a>')
+    return f'<div class="links" style="margin-top:16px"><strong>Contact us</strong>{"".join(links)}</div>' if links else ""
 
-    features = [
-        ("📸", "Photo Reports", "Report waste with a photo and location, then follow it until it is cleaned."),
-        ("👷", "Clear Assignments", "Every report goes to a named cleaner with directions to the site."),
-        ("🔍", "Cleanup Verification", "Staff compare before and after photos before a report is closed."),
-        ("💡", "Civic Awareness", "Multilingual awareness content helps communities adopt better waste habits."),
-    ]
-    for col, (icon, title, desc) in zip([fc1, fc2, fc3, fc4], features):
-        with col:
-            st.markdown(
-                f"""
-                <div class="feature-card">
-                    <div class="feature-icon">{icon}</div>
-                    <div class="feature-title">{title}</div>
-                    <div class="feature-desc">{desc}</div>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
 
-    st.markdown("<br>", unsafe_allow_html=True)
-
-    # ── Role cards ────────────────────────────────────────────────────────
-    st.markdown('<div class="section-title" style="text-align:center;font-size:1.3rem;">Built for Every Stakeholder</div>', unsafe_allow_html=True)
-    st.markdown("<br>", unsafe_allow_html=True)
-
-    rc1, rc2, rc3, rc4 = st.columns(4)
-    roles = [
-        ("🏠", "Citizens", "Report waste issues instantly with photos. Track your complaints to resolution.", "citizen"),
-        ("🧹", "Cleaners", "Receive cleaning tasks with directions and submit photo proof.", "cleaner"),
-        ("🏛️", "Municipal Staff", "Oversee the full pipeline — validate, assign, monitor, and escalate.", "municipal_staff"),
-        ("⚙️", "Admins", "Manage users, review the audit log, and keep the system running smoothly.", "admin"),
-    ]
-    for col, (icon, title, desc, role_key) in zip([rc1, rc2, rc3, rc4], roles):
-        with col:
-            clicked = st.button(f"{icon} {title}", key=f"role_cta_{role_key}", use_container_width=True, type="secondary")
-            st.markdown(f'<div class="text-muted" style="font-size:0.78rem;text-align:center;padding:0.25rem 0;">{desc}</div>', unsafe_allow_html=True)
-            if clicked:
-                st.session_state["current_page_root"] = "login"
-                st.session_state["login_hint_role"] = role_key
-                st.rerun()
-
-    st.markdown("<br><br>", unsafe_allow_html=True)
-
-    # ── Footer ────────────────────────────────────────────────────────────
-    st.markdown(
-        """
-        <div style="text-align:center;padding:2rem 0;border-top:1px solid rgba(107,39,55,0.08);">
-            <div style="font-family:'Outfit',sans-serif;font-size:1rem;font-weight:700;color:#6B2737;margin-bottom:0.4rem;">♻️ SwachhLoop AI</div>
-            <div class="text-muted">An Autonomous Multi-Agent System for Closed-Loop Smart Civic Waste Management</div>
-            <div class="text-muted" style="margin-top:0.3rem;">Kalady, Kerala</div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+def _go_to_login(role: str | None = None) -> None:
+    st.session_state["current_page_root"] = "login"
+    if role:
+        st.session_state["login_hint_role"] = role
+    st.rerun()

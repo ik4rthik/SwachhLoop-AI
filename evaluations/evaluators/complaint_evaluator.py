@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Complaint Analysis & NLP Evaluator
+SwachhLoop SI — Complaint Analysis & NLP Evaluator
 ==================================================
 Evaluates complaint classification, urgency precision/recall/F1,
 Kalady landmark extraction accuracy, and prompt-injection resilience.

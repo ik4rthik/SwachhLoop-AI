@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Cleanup Verification & Escalation Subgraph
+SwachhLoop SI — Cleanup Verification & Escalation Subgraph
 ==========================================================
 Specialized LangGraph workflow for before/after image verification,
 quality auditing, and escalation decisioning for civic cleanup tasks.
@@ -71,14 +71,14 @@ async def escalation_decision_node(state: SwachhLoopState) -> dict:
         decision = "APPROVED"
         requires_review = False
         requires_inspection = False
-        notes = "Automated AI verification passed: waste cleared with high confidence."
+        notes = "Automated SI verification passed: waste cleared with high confidence."
         review_reason = None
     elif status == VerificationStatus.FAILED:
         decision = "REJECTED"
         requires_review = True
         requires_inspection = True
         notes = cv_res.notes or "Visual evidence indicates cleanup did not meet standards."
-        review_reason = "Cleanup task rejected by AI verification. Escalated to municipal supervisor."
+        review_reason = "Cleanup task rejected by SI verification. Escalated to municipal supervisor."
     else:  # PARTIALLY_CLEAN or UNVERIFIED or low confidence
         decision = "ESCALATE_MANUAL_REVIEW"
         requires_review = True

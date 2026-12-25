@@ -4,6 +4,14 @@
 base = "light"
 primaryColor = "#6B2737"
 
+# Serves frontend/static (the pictures behind the public pages) at app/static.
+[server]
+enableStaticServing = true
+# In MB. The backend refuses larger photos (MAX_IMAGE_UPLOAD_BYTES).
+maxUploadSize = 10
+
 # Hide Streamlit's automatic list of files in frontend/pages.
 [client]
 showSidebarNavigation = false
+# No Deploy button or developer menu for visitors.
+toolbarMode = "minimal"

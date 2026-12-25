@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Waste Detection Service Evaluator
+SwachhLoop SI — Waste Detection Service Evaluator
 =================================================
 Evaluates waste detection presence, category classification, and bounding box constraints.
 """

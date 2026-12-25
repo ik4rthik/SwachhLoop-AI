@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Login Rate Limiter
+SwachhLoop SI — Login Rate Limiter
 ====================================
 Slows password guessing by counting recent failures per client and email.
 

@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Notification Repository
+SwachhLoop SI — Notification Repository
 ==========================================
 Database operations for user notifications.
 """

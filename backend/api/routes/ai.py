@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — AI & Multi-Agent API Routes
+SwachhLoop SI — AI & Multi-Agent API Routes
 ===========================================
 Exposes AI services and LangGraph workflows to authorized clients:
   - POST /api/ai/detect-waste      (Waste detection from image)
@@ -55,7 +55,7 @@ from backend.schemas.ai import (
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/ai", tags=["AI & Agents"])
+router = APIRouter(prefix="/api/ai", tags=["SI & Agents"])
 
 
 @router.post("/detect-waste", response_model=DetectionResponse, summary="Detect waste categories in an image")

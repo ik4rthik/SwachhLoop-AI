@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Streamlit Application Entry Point
+SwachhLoop SI — Streamlit Application Entry Point
 ==================================================
 Phase 2: Unified role-based frontend with glassmorphic design system.
 
@@ -49,10 +49,12 @@ if _project_root not in sys.path:
 
 import streamlit as st
 
+from frontend.components.logo import BROWSER_ICON
+
 # ── Page config — MUST be the first Streamlit call ──────────────────────────
 st.set_page_config(
-    page_title="SwachhLoop AI",
-    page_icon="♻️",
+    page_title="SwachhLoop SI",
+    page_icon=BROWSER_ICON,
     layout="wide",
     initial_sidebar_state="auto",
 )
@@ -82,21 +84,12 @@ if st.session_state.get("logged_in") and root_page not in ("app",):
 
 # ── Landing page ─────────────────────────────────────────────────────────────
 if root_page == "landing":
-    # No sidebar on landing
-    st.markdown(
-        """<style>[data-testid="stSidebar"]{display:none;}</style>""",
-        unsafe_allow_html=True,
-    )
     from frontend.pages import landing
     landing.render()
 
 
 # ── Login page ────────────────────────────────────────────────────────────────
 elif root_page == "login":
-    st.markdown(
-        """<style>[data-testid="stSidebar"]{display:none;}</style>""",
-        unsafe_allow_html=True,
-    )
     from frontend.pages import login
     login.render()
 
@@ -110,9 +103,9 @@ elif root_page == "app":
     role = st.session_state.get("role", "citizen")
     user = st.session_state.get("user", {})
 
-    # Render role-aware sidebar
-    from frontend.components.layout import render_sidebar
-    render_sidebar(role, user)
+    # Styles, menu and messages around every page
+    from frontend.components.layout import render_frame
+    render_frame(role, user)
 
     # Route to the appropriate role module
     if role == "citizen":
@@ -133,7 +126,7 @@ elif root_page == "app":
 
     else:
         st.error(f"Unknown role: {role}. Please log out and sign in again.")
-        if st.button("🔐 Sign In Again"):
+        if st.button("Sign in again"):
             for k in list(st.session_state.keys()):
                 del st.session_state[k]
             st.rerun()

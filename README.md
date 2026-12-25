@@ -1,11 +1,32 @@
-# ♻️ SwachhLoop AI
+<img src="frontend/static/logo.svg" alt="SwachhLoop SI logo" width="96">
+
+# SwachhLoop SI
 
 **An Autonomous Multi-Agent System for Closed-Loop Smart Civic Waste Management**
 
 > Final-Year B.Tech AI Project  
 > 🚧 **Active development**
 
-SwachhLoop AI is a civic waste-management platform designed to close the loop from waste reporting to verified resolution.
+SwachhLoop SI is a civic waste-management platform designed to close the loop from waste reporting to verified resolution.
+
+---
+
+## The Name
+
+*Swachh* means clean, the *loop* is a report followed until the place is clean, and **SI** stands for **Super Intelligence**. The name is our ambition; [AI Components](#ai-components) describes what is built today.
+
+---
+
+## The Logo
+
+One unbroken line, like one report followed to its end:
+
+- The **dot** is the reported place.
+- The **four curves** are the four stages: report, assign, clean, approve.
+- Together they turn back on themselves like a **loop** and form an **S**, for *Swachh* (clean).
+- The line ends in a **leaf**: the clean place.
+
+It is burgundy with a green leaf on light pages, white with a rose leaf on dark ones, and white on a burgundy tile as the browser icon. `python scripts/draw_logo.py` draws all versions.
 
 ---
 
@@ -39,13 +60,14 @@ SwachhLoop AI is a civic waste-management platform designed to close the loop fr
 
 ## Project Overview
 
-SwachhLoop AI digitizes the civic waste management lifecycle:
+SwachhLoop SI digitizes the civic waste management lifecycle:
 
-1. **Citizens** report waste via a web interface (optionally with photos).
+1. **Citizens** report waste via a web interface with a photo taken on the spot.
 2. **AI agents** classify waste type, assess urgency, and route cleanup tasks.
 3. **Cleaners** receive optimized task assignments and submit completion proof.
-4. **Municipal Staff** oversee the pipeline and escalate issues.
+4. **Municipal Staff** oversee the pipeline and escalate issues. Reports that miss their deadline are escalated automatically.
 5. **AI** verifies cleanup completion via before/after image comparison.
+6. **Citizens** can reopen a report with a new photo if the waste is still there. Rechecking is optional.
 
 The system is designed as a closed-loop: a complaint raised by a citizen is automatically tracked until verified resolution.
 
@@ -291,7 +313,7 @@ pytest --asyncio-mode=auto
 - Public landing page with CTA workflow strip and role showcases (`frontend/pages/landing.py`)
 - Authentication UI with 1-click role quick-fill demo mode (`frontend/pages/login.py`)
 - 4 Role-based dashboards: Citizen, Cleaner, Municipal Staff, Admin (`frontend/pages/`)
-- Complaint submission form with photo upload, urgency tagging, and live preview
+- Complaint submission form with a live camera photo, the current location, urgency tagging, and live preview
 - Interactive status timelines, KPI cards, and SVG prototype maps
 - Mock data engine (`frontend/data/mock_data.py`) and API service client (`frontend/services/api_client.py`)
 - UI/UX Design System documentation ([`docs/ui-ux.md`](docs/ui-ux.md))
@@ -330,7 +352,7 @@ pytest --asyncio-mode=auto
 
 ## Project Principle
 
-SwachhLoop AI is not just a complaint-reporting application. Its objective is a **closed-loop civic workflow** where reported waste is processed, assigned, collected, verified and resolved with accountability.
+SwachhLoop SI is not just a complaint-reporting application. Its objective is a **closed-loop civic workflow** where reported waste is processed, assigned, collected, verified and resolved with accountability.
 
 ---
 
@@ -341,8 +363,15 @@ SwachhLoop AI is not just a complaint-reporting application. Its objective is a 
 The rules live in `backend/services/complaint_workflow.py`; the API rejects any other
 change with `409`.
 
-- A report needs a description and a place (address or GPS). The photo is optional.
-- A cleaner must start the task and upload an after-photo before finishing it.
+- A report needs a live camera photo, a description and a place: the current location,
+  a typed address or GPS coordinates.
+- Reports, reopened reports and finished cleanups all need the live photo. A photo from
+  the device can be added, but it is stored and labelled separately and never replaces it.
+- The website offers only the camera for the live photo. The server cannot prove that a
+  picture sent straight to the API is live, so staff still compare the photos.
+- Camera and location work only on an `https` address (or `localhost`). A location that
+  is only known to within more than 500 m is refused.
+- A cleaner must start the task and take an after-photo before finishing it.
 - Only staff can resolve a complaint, and only after that photo exists. They can also
   send it back, which discards the photo and asks the cleaner for a new one.
 - Photos are decoded and saved again as JPEG, which removes hidden data such as GPS.

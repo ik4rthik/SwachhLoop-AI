@@ -1,3 +1,3 @@
 """
-SwachhLoop AI — Core Package
+SwachhLoop SI — Core Package
 """

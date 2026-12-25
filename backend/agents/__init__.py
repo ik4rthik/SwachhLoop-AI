@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — LangGraph Multi-Agent Module
+SwachhLoop SI — LangGraph Multi-Agent Module
 """
 
 from backend.agents.state import (

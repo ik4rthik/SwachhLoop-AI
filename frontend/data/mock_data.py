@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Centralized Mock Data
+SwachhLoop SI — Centralized Mock Data
 =======================================
 All prototype/demo data lives here for Phase 2.
 
@@ -455,9 +455,9 @@ MOCK_AWARENESS_CONTENT = [
         "summary": "Proper segregation of wet, dry, and hazardous waste is the first step in responsible waste management.",
         "summary_ml": "നനഞ്ഞ, ഉണങ്ങിയ, അപകടകരമായ മാലിന്യം വേർതിരിക്കൽ ഉത്തരവാദിത്തമുള്ള മാലിന്യ സംസ്കരണത്തിന്റെ ആദ്യ പടിയാണ്.",
         "content": [
-            "🟢 Green Bin (Wet Waste): Food scraps, vegetable peels, fruit waste, garden waste.",
-            "🔵 Blue Bin (Dry Waste): Paper, cardboard, plastic bottles, glass, metal cans.",
-            "🔴 Red Bin (Hazardous): Batteries, medicines, e-waste, paint, chemicals.",
+            "Green Bin (Wet Waste): Food scraps, vegetable peels, fruit waste, garden waste.",
+            "Blue Bin (Dry Waste): Paper, cardboard, plastic bottles, glass, metal cans.",
+            "Red Bin (Hazardous): Batteries, medicines, e-waste, paint, chemicals.",
             "Never mix wet and dry waste — this is the most important rule.",
             "Compost your wet waste if possible to reduce landfill contribution.",
         ],
@@ -470,14 +470,14 @@ MOCK_AWARENESS_CONTENT = [
         "category": "Plastic Reduction",
         "title": "Reducing Single-Use Plastic",
         "title_ml": "ഒറ്റത്തവണ ഉപയോഗ പ്ലാസ്റ്റിക് കുറയ്ക്കൽ",
-        "summary": "Single-use plastics are the largest contributor to waste in Kerala. Simple changes can make a huge difference.",
+        "summary": "Single-use plastics are the largest contributor to waste in Keralam. Simple changes can make a huge difference.",
         "summary_ml": "കേരളത്തിലെ ഏറ്റവും വലിയ മാലിന്യ ഉറവിടം ഒറ്റത്തവണ ഉപയോഗ പ്ലാസ്റ്റിക്കാണ്.",
         "content": [
             "Carry reusable cloth bags when shopping.",
             "Use a steel or glass water bottle instead of plastic bottles.",
             "Avoid plastic straws — use bamboo or steel alternatives.",
             "Buy in bulk to reduce individual plastic packaging.",
-            "Kerala has banned many single-use plastics — know the law.",
+            "Keralam has banned many single-use plastics — know the law.",
         ],
         "icon": "♻️",
         "color": "#1565c0",
@@ -513,7 +513,7 @@ MOCK_AWARENESS_CONTENT = [
             "Bulk generators (>10 kg/day) must process waste on-site.",
             "Burning waste is prohibited — fines apply.",
             "Construction waste must be disposed at designated sites.",
-            "Report violations using the SwachhLoop AI app.",
+            "Report violations using the SwachhLoop SI app.",
         ],
         "icon": "📋",
         "color": "#6a0572",
@@ -561,7 +561,7 @@ MOCK_USERS_ADMIN = [
 MOCK_SYSTEM_HEALTH = [
     {"service": "Backend API", "status": "Online", "latency": "12ms", "uptime": "99.8%", "icon": "🟢"},
     {"service": "Database", "status": "Online", "latency": "8ms", "uptime": "99.9%", "icon": "🟢"},
-    {"service": "AI Services", "status": "Stub (Phase 3)", "latency": "—", "uptime": "—", "icon": "🟡"},
+    {"service": "SI Services", "status": "Stub (Phase 3)", "latency": "—", "uptime": "—", "icon": "🟡"},
     {"service": "RAG Pipeline", "status": "Stub (Phase 3)", "latency": "—", "uptime": "—", "icon": "🟡"},
     {"service": "Route Optimizer", "status": "Stub (Phase 4)", "latency": "—", "uptime": "—", "icon": "🟡"},
 ]
@@ -579,6 +579,7 @@ MUNICIPAL_STATS = {
     "verification": 4,
     "resolved": 128,
     "escalated": 3,
+    "overdue": 2,
     "avg_resolution_hours": 18.4,
     "cleaners_available": 5,
     "cleaners_on_task": 8,
@@ -593,8 +594,8 @@ MOCK_AUDIT_LOG = [
     {"time": "Sep 20, 11:00 AM", "user": "Priya Menon (Staff)", "action": "Assigned TSK-0418 to Rajan Pillai", "type": "ASSIGN"},
     {"time": "Sep 20, 08:45 AM", "user": "Arjun Nair (Citizen)", "action": "Submitted complaint CMP-2024-0879", "type": "SUBMIT"},
     {"time": "Sep 19, 12:00 PM", "user": "Priya Menon (Staff)", "action": "Assigned TSK-0420 to Vijayan K.", "type": "ASSIGN"},
-    {"time": "Sep 19, 11:30 AM", "user": "System (Auto)", "action": "Validated CMP-2024-0871 — AI confidence 96%", "type": "AI"},
+    {"time": "Sep 19, 11:30 AM", "user": "System (Auto)", "action": "Validated CMP-2024-0871 — SI confidence 96%", "type": "AI"},
     {"time": "Sep 18, 11:30 AM", "user": "Priya Menon (Staff)", "action": "Assigned TSK-0421 to Rajan Pillai", "type": "ASSIGN"},
     {"time": "Sep 16, 10:30 AM", "user": "System (Auto)", "action": "Marked CMP-2024-0885 as RESOLVED", "type": "RESOLVE"},
-    {"time": "Sep 15, 03:00 PM", "user": "System (Auto)", "action": "Validated CMP-2024-0885 — AI confidence 88%", "type": "AI"},
+    {"time": "Sep 15, 03:00 PM", "user": "System (Auto)", "action": "Validated CMP-2024-0885 — SI confidence 88%", "type": "AI"},
 ]

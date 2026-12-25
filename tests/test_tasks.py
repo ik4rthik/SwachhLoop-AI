@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Task Access Tests
+SwachhLoop SI — Task Access Tests
 =====================================
 Tests:
   1. Tasks are created when staff assigns a complaint
@@ -12,7 +12,7 @@ Tests:
 import pytest
 from httpx import AsyncClient
 
-from tests.helpers import make_photo
+from tests.helpers import make_photo, photo_file
 
 pytestmark = pytest.mark.asyncio
 
@@ -28,6 +28,7 @@ async def _create_and_assign_complaint(
     create = await client.post(
         "/api/complaints",
         data={"title": title, "priority": "MEDIUM", "location_label": "Kalady Junction"},
+        files=photo_file(),
         headers={"Authorization": f"Bearer {citizen_token}"},
     )
     assert create.status_code == 201, create.text

@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Core Configuration
+SwachhLoop SI — Core Configuration
 ===================================
 Loads all application settings from environment variables / .env file.
 Using pydantic-settings ensures type safety and clear documentation
@@ -24,7 +24,7 @@ MIN_SECRET_KEY_LENGTH = 32
 
 class Settings(BaseSettings):
     """
-    Central settings object for SwachhLoop AI.
+    Central settings object for SwachhLoop SI.
 
     Values are loaded in this order (highest priority first):
       1. Actual environment variables
@@ -41,7 +41,7 @@ class Settings(BaseSettings):
     )
 
     # --- Application ---
-    app_name: str = Field(default="SwachhLoop AI")
+    app_name: str = Field(default="SwachhLoop SI")
     app_version: str = Field(default="0.3.0")
     app_env: str = Field(default="development")  # development | staging | production
     debug: bool = Field(default=False)
@@ -87,6 +87,15 @@ class Settings(BaseSettings):
     supabase_url: str | None = Field(default=None)
     supabase_secret_key: str | None = Field(default=None)
     supabase_bucket: str = Field(default="waste-photos")
+
+    # --- Deadlines and rechecks ---
+    # The defaults follow the Swachhata platform's urban targets. They are not a
+    # legal limit; set what the local body has committed to. The landing page
+    # shows them too (frontend/pages/landing.py).
+    cleanup_deadline_hours: float = Field(default=12, gt=0)
+    dead_animal_deadline_hours: float = Field(default=48, gt=0)
+    recheck_window_days: float = Field(default=7, gt=0)
+    escalation_check_minutes: float = Field(default=5, gt=0)
 
     # --- Logging ---
     log_level: str = Field(default="INFO")

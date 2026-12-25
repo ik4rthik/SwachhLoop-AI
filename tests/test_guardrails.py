@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Phase 5 AI Guardrails Unit Tests
+SwachhLoop SI — Phase 5 AI Guardrails Unit Tests
 ================================================
 Tests for:
   - Prompt-injection & adversarial instruction detection

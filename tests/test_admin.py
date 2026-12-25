@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Admin & User Management Tests
+SwachhLoop SI — Admin & User Management Tests
 ===============================================
 Tests:
   1. Admin can create privileged accounts (cleaner, staff, admin) - HTTP 201

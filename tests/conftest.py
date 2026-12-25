@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Test Configuration
+SwachhLoop SI — Test Configuration
 =====================================
 Shared fixtures for all Phase 3 tests.
 

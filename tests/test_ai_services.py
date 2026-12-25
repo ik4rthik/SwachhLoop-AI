@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Phase 4 AI Services Unit & Integration Tests
+SwachhLoop SI — Phase 4 AI Services Unit & Integration Tests
 ============================================================
 Tests for modular AI services:
   - WasteDetectorService (detection, classification, corrupted/empty image handling)

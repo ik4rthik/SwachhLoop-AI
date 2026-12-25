@@ -1,5 +1,5 @@
 """
-SwachhLoop AI — Complaint ORM Model
+SwachhLoop SI — Complaint ORM Model
 =====================================
 SQLAlchemy model for the complaints table.
 """
@@ -39,6 +39,7 @@ class Complaint(Base):
     Relationships:
         citizen  — The user who submitted the complaint (many:1)
         task     — The associated cleaning task, if assigned (1:1)
+        rechecks — The citizen's answers after approved cleanups (1:many)
     """
     __tablename__ = "complaints"
 
@@ -47,8 +48,11 @@ class Complaint(Base):
         Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
 
-    # Location
+    # Photos: taken with the live camera, and optionally added from the device
     image_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    extra_image_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+
+    # Location
     latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
     longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
     location_label: Mapped[str | None] = mapped_column(String(300), nullable=True)
@@ -60,6 +64,14 @@ class Complaint(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
     )
+
+    # Follow-up (see services/follow_up.py)
+    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    escalated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    citizen_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    missed_deadlines: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    reopened_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
 
     # Status & priority
     status: Mapped[ComplaintStatus] = mapped_column(
@@ -83,6 +95,9 @@ class Complaint(Base):
     )
     task: Mapped["CleaningTask | None"] = relationship(  # type: ignore[name-defined]  # noqa: F821
         "CleaningTask", back_populates="complaint", uselist=False
+    )
+    rechecks: Mapped[list["ComplaintRecheck"]] = relationship(  # type: ignore[name-defined]  # noqa: F821
+        "ComplaintRecheck", order_by="ComplaintRecheck.id", passive_deletes=True
     )
 
     def __repr__(self) -> str:
